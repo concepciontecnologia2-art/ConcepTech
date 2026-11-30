@@ -20,6 +20,14 @@ const csp = [
   ...(isDev ? [] : ["upgrade-insecure-requests"]),
 ].join("; ");
 
+// El TICKET sí se puede abrir dentro de un marco, pero solo desde el mismo sitio:
+// en la compu, Ventas y Configuración lo cargan en un marco oculto para imprimirlo.
+// (Con 'none' / DENY el navegador lo bloqueaba y el botón Imprimir no hacía nada.)
+const ticketHeaders = [
+  { key: "Content-Security-Policy", value: csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'") },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+];
+
 const securityHeaders = [
   { key: "Content-Security-Policy", value: csp },
   { key: "X-Frame-Options", value: "DENY" },
@@ -39,6 +47,8 @@ const nextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Va después: para /ticket pisa estos dos encabezados (el resto de la seguridad queda igual)
+      { source: "/ticket/:path*", headers: ticketHeaders },
       // El panel y la API nunca se guardan en caché ni los indexa Google
       { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
       { source: "/admin", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
