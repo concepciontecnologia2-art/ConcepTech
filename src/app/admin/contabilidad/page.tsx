@@ -143,6 +143,11 @@ const CSS = `
   .ct-kpi .s{font-size:12px;color:#667085;margin-top:2px}
   .ct-kpi.hl{background:linear-gradient(135deg,#0e7490,#0891b2);border-color:transparent;color:#fff}
   .ct-kpi.hl .k,.ct-kpi.hl .s{color:rgba(255,255,255,.8)}
+  .ct-kpi.act{background:linear-gradient(135deg,#0f3a6b,#1c5799);border-color:transparent;color:#fff}
+  .ct-kpi.act .k,.ct-kpi.act .s{color:rgba(255,255,255,.82)}
+  .ct-kpi.act{grid-column:span 2}.ct-kpi.act .v{font-size:26px}
+  @media(min-width:700px) and (max-width:1099px){ .ct-kpi.act{grid-column:1 / -1} }
+  @media(max-width:699px){ .ct-kpi .v{font-size:18px} .ct-kpi.act .v{font-size:24px} }
   .ct-warn{padding:10px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;font-size:13px;color:#92400e}
   .ct-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
   .ct-tbl{width:100%;border-collapse:collapse;font-size:13px}
@@ -185,7 +190,7 @@ const CSS = `
   @media(min-width:900px){ .ct-cap{grid-template-columns:minmax(0,1fr)} .ct-cap-big{grid-template-columns:repeat(4,minmax(0,1fr))} .ct-cap-full{grid-column:1 / -1} }
   @media(min-width:700px){ .ct-kpis{grid-template-columns:repeat(3,minmax(0,1fr))} }
   @media(min-width:1100px){
-    .ct-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .ct-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
     .ct-grid.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
     .ct-grid.wide{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   }
@@ -387,18 +392,26 @@ export default function ContabilidadPage() {
           </div>
 
           <div className="ct-kpis">
+            {/* ACTIVOS (como el programa anterior) = precio de costo × stock de hoy */}
+            <div className="ct-kpi act" title="Activos = precio de costo × stock de cada artículo">
+              <div className="k">Activos</div>
+              <div className="v">{fmt(d.capital.cost_value)}</div>
+              <div className="s">{d.capital.no_cost_products > 0
+                ? `Costo × stock · ${d.capital.no_cost_products} sin costo`
+                : "Precio de costo × stock"}</div>
+            </div>
             <div className="ct-kpi">
-              <div className="k">Vendido en el local</div>
+              <div className="k">Ventas · en el local</div>
               <div className="v">{fmt(d.sales.total)}</div>
               <div className="s">{d.sales.count} ventas · ticket {fmt(Math.round(d.sales.avg_ticket))}</div>
             </div>
             <div className="ct-kpi">
-              <div className="k">Costo de lo vendido</div>
+              <div className="k">CMV · costo de lo vendido</div>
               <div className="v">{fmt(d.cost)}</div>
               <div className="s">{d.sales.units} unidades</div>
             </div>
             <div className="ct-kpi hl">
-              <div className="k">Ganancia bruta</div>
+              <div className="k">Resultado bruto</div>
               <div className="v">{fmt(d.gross_profit)}</div>
               <div className="s">Margen {pct(d.margin)}</div>
             </div>
