@@ -49,14 +49,16 @@ const money = (n: number) =>
 
 // Ancho imprimible: 80 mm → 72 mm · 58 mm → 48 mm. Letra: chica / normal / grande.
 const FONT = { chica: 11, normal: 12, grande: 14 } as const;
-const css = (w: 58 | 80, f: keyof typeof FONT) => {
+// Tamaño de la hoja = ancho del rollo × alto del ticket (medido en pantalla).
+// Así Chrome no usa A4: en la térmica sale del largo justo y en PDF queda del tamaño del ticket.
+const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
   const px = FONT[f] ?? 12, inner = w === 58 ? 48 : 72;
-  return CSS.replace("__PAGE__", `${w}mm`).replace("__INNER__", `${inner}mm`).replace("__SCREEN__", `${w}mm`)
+  return CSS.replace("__PAGE__", `${w}mm ${altoMm ?? 297}mm`).replace("__INNER__", `${inner}mm`).replace("__SCREEN__", `${w}mm`)
     .replace("__FS__", `${px}px`).replace("__FSS__", `${px - 1}px`).replace("__FSN__", `${px + 4}px`).replace("__FST__", `${px + 5}px`);
 };
 
 const CSS = `
-  @page { size: __PAGE__ auto; margin: 0; }
+  @page { size: __PAGE__; margin: 0; }
   html, body { background: #fff !important; color: #000 !important; overflow: visible !important; }
   .tk { width: __INNER__; margin: 0 auto; padding: 4mm 0 6mm; font-family: "Courier New", ui-monospace, monospace; font-size: __FS__; line-height: 1.35; color: #000; }
   .tk * { color: #000; }
@@ -106,13 +108,27 @@ export default function TicketPage() {
       .catch((e) => setErr(e.message));
   }, [id]);
 
-  // Imprime apenas está dibujado
+  // Mide el ticket más largo (cada boleta o copia va en su propia hoja) → alto de la hoja en mm
+  const [altoMm, setAltoMm] = useState<number | null>(null);
   useEffect(() => {
-    if (data && autoPrint) {
+    if (!data) return;
+    const medir = () => {
+      const els = Array.from(document.querySelectorAll<HTMLElement>(".tk"));
+      if (!els.length) return;
+      const px = Math.max(...els.map((e) => e.scrollHeight));
+      setAltoMm(Math.ceil((px * 25.4) / 96) + 4);   // px → mm, más un margen chico para el corte
+    };
+    medir();
+    (document as any).fonts?.ready?.then(medir).catch(() => {});
+  }, [data]);
+
+  // Imprime apenas está dibujado y medido
+  useEffect(() => {
+    if (data && autoPrint && altoMm) {
       const t = setTimeout(() => window.print(), 150);
       return () => clearTimeout(t);
     }
-  }, [data, autoPrint]);
+  }, [data, autoPrint, altoMm]);
 
   if (err) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#b91c1c" }}>{err}</div>;
   if (!data) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#666" }}>Cargando…</div>;
@@ -133,7 +149,7 @@ export default function TicketPage() {
 
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: css(pr.width, pr.font) }} />
+      <style dangerouslySetInnerHTML={{ __html: css(pr.width, pr.font, altoMm) }} />
       {!autoPrint && (
         <div className="screen-bar">
           <button onClick={() => window.print()}>{publicView ? "Guardar / Imprimir" : "Imprimir"}</button>
