@@ -3,12 +3,14 @@
 // PIEZAS DE CAJA Y VENTAS
 // Las usan /admin/ventas (cualquier usuario) y /admin/caja (solo admin).
 // ═══════════════════════════════════════════════════════════════════
+import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import CustomerPicker, { type PickedCustomer } from "@/components/admin/CustomerPicker";
 import { toWhatsApp, fmtPhone } from "@/lib/phone";
 import { ticketPdf } from "@/lib/ticketPdf";
 import { discountLabel } from "@/lib/descuento";
+import { Slot } from "@/components/Slot";
 
 export const fmt = (n: number) => {
   const v = n || 0;
@@ -43,7 +45,48 @@ export const parseNum = (s: string) => {
 export type Product = {
   id: number; name: string; sku: string | null; image_url: string | null; available: boolean;
   stock_quantity: number; price_retail: number; price_wholesale: number; category_name: string;
+  quick?: boolean;   // "Artículo rápido": no está cargado en el sistema (id negativo, no toca stock)
 };
+const QUICK_STOCK = 9999;
+
+// ─── Artículo rápido (F10, como el programa anterior) ───────────────
+// Para vender algo que no está cargado: nombre, precio y cantidad. No descuenta stock.
+function QuickItem({ onAdd, onClose }: { onAdd: (name: string, price: number, qty: number) => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("1");
+  const [err, setErr] = useState("");
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const n = name.replace(/\s+/g, " ").trim();
+    const pr = parseNum(price), q = parseInt(qty, 10);
+    if (!n) return setErr("Escribí qué es");
+    if (!(pr > 0)) return setErr("Poné el precio");
+    if (!(q > 0) || q > 9999) return setErr("Cantidad inválida");
+    onAdd(n.slice(0, 120), r2(pr), q);
+  };
+  return (
+    <Modal onClose={onClose}>
+      <form onSubmit={submit} style={{ maxWidth: 420 }}>
+        <h3 style={{ fontSize: 18, fontWeight: 800 }}>Artículo rápido</h3>
+        <p style={{ fontSize: 13, color: "#667085", margin: "3px 0 14px" }}>Para vender algo que no está cargado en el sistema. Queda en la venta y en el ticket, pero no descuenta stock.</p>
+        <label style={label}>DESCRIPCIÓN</label>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Ej: Cable USB genérico" style={{ ...inp, marginBottom: 10 }} />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 10 }}>
+          <div><label style={label}>PRECIO UNITARIO ($)</label>
+            <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="0" style={inp} /></div>
+          <div><label style={label}>CANTIDAD</label>
+            <input value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ""))} inputMode="numeric" style={inp} /></div>
+        </div>
+        {err && <p style={{ color: "#b91c1c", fontSize: 13, fontWeight: 600, marginTop: 8 }}>{err}</p>}
+        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <button type="button" onClick={onClose} style={{ ...btn("gray"), padding: "11px 16px" }}>Cancelar</button>
+          <button type="submit" style={{ ...btn("primary"), flex: 1, padding: "11px 16px", fontWeight: 800 }}>Agregar a la venta <span style={{ fontSize: 11, opacity: .8 }}>Enter</span></button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 export type CartLine = { product: Product; quantity: number };
 export type Summary = {
   session: { id: number; opened_at: string; opening_amount: number; status: string; closed_at?: string;
@@ -71,6 +114,19 @@ export const api = async (url: string, opts: RequestInit = {}) => {
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 };
+
+// Búsqueda de productos para el mostrador: si en 6 s no contesta, corta y prueba una vez más
+// (una conexión trabada no deja la pantalla en "Buscando…" para siempre).
+async function searchProducts(term: string): Promise<Product[]> {
+  const once = async () => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    try { return await api(`/api/pos/products?q=${encodeURIComponent(term)}`, { signal: ctl.signal, cache: "no-store" }); }
+    finally { clearTimeout(t); }
+  };
+  try { return await once(); }
+  catch (e: any) { if (/No autorizado/.test(e?.message || "")) throw e; return await once(); }
+}
 
 // ─── Estilos compartidos (mismo look que el panel admin) ────────────
 export const card = { background: "#ffffff", border: "1px solid #e5e7eb", borderRadius: 13, padding: "16px 18px" };
@@ -142,7 +198,7 @@ function ticketMessage(d: TicketData) {
   const items = s.items.map((i) => i.quantity > 1
     ? `• ${i.quantity} x ${i.name}\n   ${fmt(i.unit_price)} c/u — *${fmt(i.subtotal)}*`
     : `• 1 x ${i.name} — *${fmt(i.subtotal)}*`).join("\n");   // siempre con la cantidad, también cuando es 1
-  const pays = s.payments.map((p) => `${p.method === "cash" ? "Efectivo" : "Transferencia"} ${fmt(p.amount)}`).join(" + ");
+  const pays = s.payments.map((p) => `${metodoLabel(p.method)} ${fmt(p.amount)}`).join(" + ");
   const link = d.share_key ? `\n\nVer el comprobante: ${window.location.origin}/ticket/${s.id}?k=${d.share_key}` : "";
   return [
     `*${d.business.name}*`,
@@ -478,6 +534,8 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchErr, setSearchErr] = useState(false);   // la búsqueda falló (conexión), no es que no exista
+  const [retryN, setRetryN] = useState(0);              // para el botón "Reintentar"
   const [hi, setHi] = useState(0);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [priceList, setPriceList] = useState<"retail" | "wholesale">("wholesale"); // pedido del cliente: mayorista por defecto
@@ -492,6 +550,8 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   const [shareId, setShareId] = useState<number | null>(null);
   const [autoTicket, setAutoTicket] = useState(false);
   const [lastAdded, setLastAdded] = useState<number | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const quickSeq = useRef(0);
   const cartRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setAutoTicket(readAutoTicket()); }, []);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -503,21 +563,32 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   // Búsqueda con debounce
   useEffect(() => {
     const term = q.trim();
-    if (!term) { setResults([]); return; }
     const my = ++reqId.current;
+    setSearchErr(false);
+    if (!term) { setResults([]); setSearching(false); return; }
     setSearching(true);
     const t = setTimeout(async () => {
       try {
-        const data = await api(`/api/pos/products?q=${encodeURIComponent(term)}`);
+        const data = await searchProducts(term);
         if (my === reqId.current) { setResults(data); setHi(0); }
-      } catch { if (my === reqId.current) setResults([]); }
+      } catch { if (my === reqId.current) { setResults([]); setSearchErr(true); } }
       finally { if (my === reqId.current) setSearching(false); }
     }, 220);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, retryN]);
 
   const unitPrice = (p: Product) => (priceList === "wholesale" ? p.price_wholesale : p.price_retail);
   const inCart = (id: number) => cart.find((l) => l.product.id === id)?.quantity || 0;
+
+  const addQuick = (name: string, price: number, qty: number) => {
+    const id = -(++quickSeq.current);
+    const p: Product = { id, name, sku: null, image_url: null, available: true, stock_quantity: QUICK_STOCK,
+      price_retail: price, price_wholesale: price, category_name: "Artículo rápido", quick: true };
+    setCart((c) => [...c, { product: p, quantity: qty }]);
+    setQuickOpen(false); setMsg(null); setLastAdded(id);
+    setQ(""); setResults([]); setShowRes(true);   // limpia la búsqueda que no encontró nada
+    setTimeout(() => searchRef.current?.focus(), 0);
+  };
 
   const add = (p: Product) => {
     if (p.stock_quantity - inCart(p.id) <= 0) { setMsg({ ok: false, text: `Sin stock disponible de ${p.name}` }); return; }
@@ -584,7 +655,9 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
       const sale = await api("/api/pos/sales", {
         method: "POST",
         body: JSON.stringify({
-          items: cart.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
+          items: cart.map((l) => l.product.quick
+            ? { quick: true, name: l.product.name, price: l.product.price_retail, quantity: l.quantity }
+            : { product_id: l.product.id, quantity: l.quantity }),
           price_list: priceList, discount, payments, customer_id: customer?.id ?? null,
         }),
       });
@@ -608,6 +681,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
     const h = (e: KeyboardEvent) => {
       if (document.querySelector(".mo")) return; // hay una ventana abierta
       if (e.key === "F2" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); askCharge(true); }
+      if (e.key === "F10") { e.preventDefault(); setQuickOpen(true); }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -615,14 +689,18 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
 
   // Busca ya mismo (sin esperar) y agrega si hay una coincidencia exacta o un solo resultado
   const quickAdd = async (term: string) => {
-    reqId.current++;
+    const my = ++reqId.current;
+    setSearching(true); setSearchErr(false);
     try {
-      const data: Product[] = await api(`/api/pos/products?q=${encodeURIComponent(term)}`);
+      const data: Product[] = await searchProducts(term);
+      if (my !== reqId.current) return;
       const exact = data.find((p) => p.sku?.toLowerCase() === term.toLowerCase() || String(p.id) === term);
       const pick = exact || (data.length === 1 ? data[0] : null);
+      setResults(data); setHi(0);
       if (pick) add(pick);
-      else { setResults(data); setHi(0); setSearching(false); if (!data.length) setMsg({ ok: false, text: `No se encontró "${term}"` }); }
-    } catch (e: any) { setMsg({ ok: false, text: e.message }); }
+      else if (!data.length) setMsg({ ok: false, text: `No encontramos "${term}"` });
+    } catch { if (my === reqId.current) { setResults([]); setSearchErr(true); } }
+    finally { if (my === reqId.current) setSearching(false); }
   };
 
   const onSearchKey = (e: React.KeyboardEvent) => {
@@ -657,7 +735,14 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
           {q.trim() && showRes && (
             <div className="results">
               {searching && results.length === 0 && <div style={{ padding: 12, fontSize: 13, color: "#999" }}>Buscando…</div>}
-              {!searching && results.length === 0 && <div style={{ padding: 12, fontSize: 13, color: "#999" }}>Sin resultados</div>}
+              {!searching && searchErr && (
+                <div style={{ padding: "10px 12px", fontSize: 13, color: "#b91c1c", display: "flex", alignItems: "center", gap: 10 }}>
+                  No se pudo buscar (falló la conexión).
+                  <button type="button" onMouseDown={(e) => { e.preventDefault(); setRetryN((n) => n + 1); }}
+                    style={{ border: "1px solid #fecaca", background: "#fff", color: "#b91c1c", borderRadius: 7, padding: "4px 10px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Reintentar</button>
+                </div>
+              )}
+              {!searching && !searchErr && results.length === 0 && <div style={{ padding: 12, fontSize: 13.5, color: "#667085" }}>No encontramos este producto: <b>«{q.trim()}»</b></div>}
               {results.map((p, i) => {
                 const left = p.stock_quantity - inCart(p.id);
                 return (
@@ -701,7 +786,11 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
             <h3 style={{ fontSize: 15, fontWeight: 700 }}>
               Venta actual {cart.length > 0 && <span style={{ color: "#999", fontWeight: 500 }}>· {cart.length} {cart.length === 1 ? "producto" : "productos"} · {cart.reduce((s, l) => s + l.quantity, 0)} u.</span>}
             </h3>
-            {cart.length > 0 && <button onClick={reset} style={{ ...btn("gray"), padding: "6px 12px" }}>Vaciar</button>}
+            <div style={{ display: "flex", gap: 6 }}>
+              <button onClick={() => setQuickOpen(true)} title="Vender algo que no está cargado (F10)"
+                style={{ ...btn("gray"), padding: "6px 12px", background: "#e8f1fb", borderColor: "#bcd2ea", color: "#0f4c8a", fontWeight: 700 }}>+ Artículo rápido <span style={{ fontSize: 11, opacity: .7 }}>F10</span></button>
+              {cart.length > 0 && <button onClick={reset} style={{ ...btn("gray"), padding: "6px 12px" }}>Vaciar</button>}
+            </div>
           </div>
           {cart.length === 0 ? (
             <p style={{ fontSize: 13, color: "#999", padding: "28px 0", textAlign: "center" }}>Buscá un producto para empezar la venta.</p>
@@ -714,7 +803,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
                 <div key={l.product.id} data-pid={l.product.id} className={`cart-row ${lastAdded === l.product.id ? "flash" : ""}`}>
                   <span className="cart-name" title={l.product.name}>
                     <b>{i + 1}.</b> {l.product.name}
-                    <small>stock {l.product.stock_quantity}</small>
+                    {l.product.quick ? <small style={{ color: "#1c5799", fontWeight: 700 }}>artículo rápido</small> : <small>stock {l.product.stock_quantity}</small>}
                   </span>
                   <span className="cart-qty">
                     <button onClick={() => setQty(l.product.id, l.quantity - 1)} disabled={l.quantity <= 1} aria-label="Menos">−</button>
@@ -784,17 +873,32 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
           <span>{busy ? "Registrando…" : `Cobrar ${fmt(total)}`}</span>
           {!busy && <span style={{ fontSize: 12, fontWeight: 600, opacity: .9 }}>y enviar ticket por WhatsApp</span>}
         </button>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8, gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", marginTop: 8, gap: 8 }}>
           <button onClick={() => askCharge(false)} disabled={!canCharge}
-            style={{ border: 0, background: "none", padding: 0, fontSize: 12, color: canCharge ? "#475467" : "#c0c4cc", textDecoration: "underline", cursor: canCharge ? "pointer" : "default", fontFamily: "inherit" }}>
+            style={{ padding: "11px 8px", borderRadius: 9, border: "1px solid #d0d5dd", background: "#fff", fontSize: 13, fontWeight: 700, color: canCharge ? "#344054" : "#c0c4cc", cursor: canCharge ? "pointer" : "default", fontFamily: "inherit" }}>
             Cobrar sin enviar
           </button>
-          <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: "#667085", cursor: "pointer" }}>
-            <input type="checkbox" checked={autoTicket} onChange={(e) => { setAutoTicket(e.target.checked); saveAutoTicket(e.target.checked); }} style={{ accentColor: "#00B4D8" }} />
-            Imprimir
-          </label>
-          <span style={{ fontSize: 11, color: "#999" }}>F2</span>
+          {/* Imprimir el ticket al cobrar: botón grande que queda prendido o apagado (se recuerda) */}
+          <button type="button" aria-pressed={autoTicket} onClick={() => { setAutoTicket(!autoTicket); saveAutoTicket(!autoTicket); }}
+            title="Si está prendido, al cobrar se imprime el ticket"
+            style={{ padding: "11px 8px", borderRadius: 9, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit",
+                     display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
+                     border: autoTicket ? "2px solid #1c5799" : "1px solid #d0d5dd", background: autoTicket ? "#e3eefb" : "#fff", color: autoTicket ? "#0f4c8a" : "#475467" }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Imprimir: {autoTicket ? "Sí" : "No"}
+          </button>
         </div>
+
+        {/* Módulos opcionales (por ejemplo, venta a cuenta corriente) */}
+        <Slot name="pos.cobro"
+          cart={cart.map((l) => ({ product_id: l.product.id, name: l.product.name, quantity: l.quantity, unit_price: unitPrice(l.product) }))}
+          customer={customer} priceList={priceList} discount={discount} subtotal={subtotal} total={total}
+          ready={cart.length > 0 && !busy}
+          onDone={(sale: { id: number; total: number }, text?: string) => {
+            setMsg({ ok: true, text: text || `Venta #${sale.id} registrada por ${fmt(sale.total)}`, saleId: sale.id });
+            if (autoTicket) printTicket(sale.id);
+            reset(); onSold(); searchRef.current?.focus();
+          }} />
 
         {msg && (
           <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600,
@@ -814,6 +918,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
         {shareId && <ShareTicket saleId={shareId} afterSale onClose={() => { setShareId(null); setTimeout(() => searchRef.current?.focus(), 50); }} />}
           </div>
         )}
+        {quickOpen && <QuickItem onAdd={addQuick} onClose={() => { setQuickOpen(false); setTimeout(() => searchRef.current?.focus(), 0); }} />}
         {confirmWa !== null && (
           <ConfirmCharge
             sendWa={confirmWa} total={total} subtotal={subtotal} discount={discount}
@@ -859,7 +964,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
     finally { setBusy(false); }
   };
 
-  const payLabel = (s: Sale) => s.payments.map((p) => `${p.method === "cash" ? "Efectivo" : "Transf."} ${fmt(p.amount)}`).join(" + ") || "—";
+  const payLabel = (s: Sale) => s.payments.map((p) => `${metodoLabel(p.method, true)} ${fmt(p.amount)}`).join(" + ") || "—";
 
   // Resumen del turno (solo ventas vigentes)
   const ok = sales.filter((x) => x.status === "completed");
@@ -922,7 +1027,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                     {x.status === "voided" && <em className="v">Anulada</em>}
                   </span>
                   <span className="sl-prods">{x.items.length === 1 ? `${x.items[0].quantity > 1 ? `${x.items[0].quantity}× ` : ""}${x.items[0].name}` : `${x.items.length} productos · ${units} u.`}</span>
-                  <span className="sl-muted">{x.payments.length > 1 ? "Mixto" : x.payments[0]?.method === "transfer" ? "Transferencia" : "Efectivo"}</span>
+                  <span className="sl-muted">{x.payments.length > 1 ? "Mixto" : metodoLabel(x.payments[0]?.method || "cash")}</span>
                   <span className="r sl-total">{fmt(x.total)}</span>
                   <span className="sl-acts" onClick={(e) => e.stopPropagation()}>
                     <button onClick={() => setShareId(x.id)} title="Enviar ticket por WhatsApp" className="sl-wa">WhatsApp</button>

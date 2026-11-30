@@ -2,7 +2,8 @@
 // Para el panel: en vez de bajar todo el catálogo, trae de a poco y busca en la base.
 //   ?q=        palabras a buscar (nombre, código o número; sin importar acentos)
 //   ?cat=      nombre de la categoría
-//   ?f=        all | sinstock | bajo | sinfoto | ocultos | constock
+//   ?f=        all | sinstock | bajo | sinfoto | sinfotosaph | ocultos | constock
+//              (sinfoto = sin foto SIN los Saphirus · sinfotosaph = solo los Saphirus sin foto)
 //   ?sort=     name (por defecto) | stock (menos stock primero) | stockdesc (más stock primero)
 //   ?offset=   desde qué artículo (para "Mostrar más")
 //   ?limit=    cuántos (por defecto 10, máximo 60)
@@ -11,12 +12,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { requireUser, errorResponse } from "@/lib/pos";
 import { isAdminRequest } from "@/lib/auth";
+import { SAPHIRUS_LIKE } from "@/lib/reposicion";
 export const dynamic = "force-dynamic";
 
+// Saphirus: el nombre dice "Saphirus" o el proveedor es Saphirus
+const SAPH = `(p.name ILIKE '${SAPHIRUS_LIKE}' OR EXISTS (SELECT 1 FROM suppliers sx WHERE sx.id = p.supplier_id AND sx.name ILIKE '${SAPHIRUS_LIKE}'))`;
+const NOFOTO = "(p.image_url IS NULL OR p.image_url = '')";
 const FILTROS: Record<string, string> = {
   sinstock: "p.stock_quantity <= 0",
   bajo:     "p.stock_quantity BETWEEN 1 AND 3",
-  sinfoto:  "(p.image_url IS NULL OR p.image_url = '')",
+  sinfoto:  `(${NOFOTO} AND NOT ${SAPH})`,
+  sinfotosaph: `(${NOFOTO} AND ${SAPH})`,
   ocultos:  "NOT p.available",
   constock: "p.stock_quantity > 0",
 };
@@ -55,6 +61,7 @@ export async function GET(req: NextRequest) {
                 COUNT(*) FILTER (WHERE ${FILTROS.sinstock})::int AS sinstock,
                 COUNT(*) FILTER (WHERE ${FILTROS.bajo})::int     AS bajo,
                 COUNT(*) FILTER (WHERE ${FILTROS.sinfoto})::int  AS sinfoto,
+                COUNT(*) FILTER (WHERE ${FILTROS.sinfotosaph})::int AS sinfotosaph,
                 COUNT(*) FILTER (WHERE ${FILTROS.ocultos})::int  AS ocultos,
                 COUNT(*) FILTER (WHERE ${FILTROS.constock})::int AS constock,
                 COUNT(*) FILTER (WHERE p.available)::int          AS visibles

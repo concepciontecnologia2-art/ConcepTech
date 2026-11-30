@@ -43,9 +43,81 @@ type Data = {
   capital: { cost_value: number; retail_value: number; wholesale_value: number; units: number; products: number;
              no_cost_products: number; no_cost_units: number; no_cost_retail: number; no_wholesale_products: number;
              byCategory: { category: string; units: number; cost_value: number; retail_value: number; wholesale_value: number }[] };
+  patrimonio: { efectivo: number; por_llegar: number; updated_at: string | null;
+                pedidos_enviados: { units: number; orders: number; cost_value: number; no_cost_units: number } };
   sessions: { id: number; opened_at: string; closed_at: string; opened_by: string | null; closed_by: string | null; sales_total: number; sales_count: number;
               expected_cash: number; counted_cash: number; difference: number; notes: string | null }[];
 };
+
+// ─── PATRIMONIO TOTAL = efectivo + mercadería disponible (al costo) + mercadería por llegar ───
+// Efectivo y "por llegar" los carga el dueño a mano; la mercadería disponible sale del stock.
+function Patrimonio({ p, disponible, sinCosto, onSaved }: {
+  p: Data["patrimonio"]; disponible: number; sinCosto: number; onSaved: () => void;
+}) {
+  const [edit, setEdit] = useState(false);
+  const [ef, setEf] = useState(""); const [pl, setPl] = useState("");
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  // Acepta "1.500.000", "1500000", "1.500.000,50" y "1500000.50"
+  const num = (raw: string) => {
+    let t = raw.replace(/[^0-9.,]/g, "");
+    const lc = t.lastIndexOf(","), ld = t.lastIndexOf(".");
+    if (lc > -1 && ld > -1) t = lc > ld ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+    else if (lc > -1) t = t.replace(",", ".");
+    else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, "");
+    const n = Number(t); return t && Number.isFinite(n) ? n : NaN;
+  };
+  const open = () => { setEf(p.efectivo ? String(p.efectivo).replace(".", ",") : ""); setPl(p.por_llegar ? String(p.por_llegar).replace(".", ",") : ""); setErr(""); setEdit(true); };
+  const save = async () => {
+    const e = ef.trim() ? num(ef) : 0, l = pl.trim() ? num(pl) : 0;
+    if (!(e >= 0) || !(l >= 0)) { setErr("Revisá los montos"); return; }
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/contabilidad/patrimonio", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ efectivo: e, por_llegar: l }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "No se pudo guardar");
+      setEdit(false); onSaved();
+    } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
+  };
+  const total = p.efectivo + disponible + p.por_llegar;
+  const pe = p.pedidos_enviados;
+  return (
+    <div className="ct-pat">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+        <div>
+          <div className="k">Patrimonio total · hoy</div>
+          <div className="ct-pat-tot">{fmt(total)}</div>
+          <div className="s">Efectivo + mercadería disponible + mercadería por llegar</div>
+        </div>
+        {!edit && <button className="ct-cap-btn" onClick={open}>Cargar efectivo / por llegar</button>}
+      </div>
+      {!edit ? (
+        <div className="ct-pat-grid">
+          <div className="ct-cap-tot"><div className="k">Efectivo</div><div className="v">{fmt(p.efectivo)}</div><div className="s">{p.efectivo ? "Cargado a mano" : "Sin cargar"}</div></div>
+          <div className="ct-cap-tot"><div className="k">Mercadería disponible</div><div className="v">{fmt(disponible)}</div><div className="s">Activos: stock × costo{sinCosto > 0 ? ` (${sinCosto} sin costo)` : ""}</div></div>
+          <div className="ct-cap-tot"><div className="k">Mercadería por llegar</div><div className="v">{fmt(p.por_llegar)}</div><div className="s">{p.por_llegar ? "Cargado a mano" : "Sin cargar"}</div></div>
+        </div>
+      ) : (
+        <div className="ct-pat-form">
+          <label><span>Efectivo ($)</span><input autoFocus value={ef} onChange={(e) => setEf(e.target.value)} inputMode="decimal" placeholder="0" /></label>
+          <label><span>Mercadería por llegar ($)</span><input value={pl} onChange={(e) => setPl(e.target.value)} inputMode="decimal" placeholder="0" />
+            {pe.units > 0 && (
+              <small>Pedidos a proveedores enviados sin recibir: {pe.units} u. en {pe.orders} {pe.orders === 1 ? "pedido" : "pedidos"}
+                {pe.cost_value > 0 && <> · ≈ {fmt(pe.cost_value)} al costo <button type="button" onClick={() => setPl(String(Math.round(pe.cost_value)))}>Usar este valor</button></>}
+                {pe.no_cost_units > 0 && <> · {pe.no_cost_units} u. sin costo cargado</>}
+              </small>
+            )}
+          </label>
+          {err && <p className="ct-pat-err">{err}</p>}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="ct-cap-btn" onClick={() => setEdit(false)} disabled={busy}>Cancelar</button>
+            <button className="ct-cap-btn ok" onClick={save} disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>
+          </div>
+        </div>
+      )}
+      {p.updated_at && !edit && <div className="s" style={{ marginTop: 6 }}>Última actualización: {new Date(p.updated_at).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</div>}
+    </div>
+  );
+}
 
 const CSS = `
   .ct{display:flex;flex-direction:column;gap:14px}
@@ -93,6 +165,18 @@ const CSS = `
   .ct-cap-tot .v{font-size:clamp(20px,2.4vw,28px);font-weight:800;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
   .ct-cap-tot .s{font-size:11px;color:rgba(255,255,255,.65);margin-top:2px}
   .ct-cap-warn{font-size:12px;color:#fde68a}
+  .ct-pat{background:linear-gradient(135deg,#0f3a6b,#1c5799);color:#fff;border-radius:16px;padding:18px 20px}
+  .ct-pat .k{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:rgba(255,255,255,.8)}
+  .ct-pat .s{font-size:11.5px;color:rgba(255,255,255,.7)}
+  .ct-pat-tot{font-size:clamp(26px,3.4vw,38px);font-weight:800;margin:2px 0;font-variant-numeric:tabular-nums}
+  .ct-pat-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-top:12px}
+  .ct-pat-form{display:grid;gap:10px;margin-top:12px;max-width:520px}
+  .ct-pat-form label{display:grid;gap:4px;font-size:12px;font-weight:700;color:rgba(255,255,255,.85)}
+  .ct-pat-form input{padding:10px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.35);background:#fff;color:#111;font-size:15px;font-family:inherit}
+  .ct-pat-form small{font-weight:500;color:rgba(255,255,255,.75)}
+  .ct-pat-form small button{margin-left:6px;border:0;background:rgba(255,255,255,.2);color:#fff;border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit}
+  .ct-pat-err{color:#fecaca;font-size:12.5px;font-weight:700}
+  .ct-cap-btn.ok{background:#16a34a;border-color:#16a34a}
   .ct-cap-btn{justify-self:start;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
   .ct-cap-tbl{width:100%;border-collapse:collapse;font-size:13px}
   .ct-cap-tbl th{text-align:left;font-size:11px;color:rgba(255,255,255,.6);font-weight:700;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.15)}
@@ -260,6 +344,9 @@ export default function ContabilidadPage() {
 
       {d && (
         <>
+          {/* ── Patrimonio total (pedido del cliente) ── */}
+          <Patrimonio p={d.patrimonio} disponible={d.capital.cost_value} sinCosto={d.capital.no_cost_products} onSaved={load} />
+
           {/* ── Capital total: lo que vale hoy la mercadería en stock ── */}
           <div className="ct-cap">
             <div className="ct-cap-full">
@@ -271,7 +358,7 @@ export default function ContabilidadPage() {
             <div className="ct-cap-big ct-cap-full">
               <div className="ct-cap-tot main"><div className="k">A precio minorista</div><div className="v">{fmt(d.capital.retail_value)}</div><div className="s">Si se vende todo al público</div></div>
               <div className="ct-cap-tot"><div className="k">A precio mayorista</div><div className="v">{fmt(d.capital.wholesale_value)}</div><div className="s">Si se vende todo por mayor</div></div>
-              <div className="ct-cap-tot"><div className="k">Al costo</div><div className="v">{fmt(d.capital.cost_value)}</div><div className="s">Lo que pagaste por el stock</div></div>
+              <div className="ct-cap-tot"><div className="k">Al costo · Activos</div><div className="v">{fmt(d.capital.cost_value)}</div><div className="s">Lo que pagaste por el stock</div></div>
               <div className="ct-cap-tot"><div className="k">Ganancia posible</div><div className="v" style={{ color: "#6ee7b7" }}>{fmt(d.capital.retail_value - d.capital.cost_value - d.capital.no_cost_retail)}</div><div className="s">Minorista − costo</div></div>
             </div>
             {d.capital.no_wholesale_products > 0 && (

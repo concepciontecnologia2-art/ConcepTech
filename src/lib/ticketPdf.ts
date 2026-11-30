@@ -1,5 +1,6 @@
 // PDF del ticket (80 mm de ancho, alto según los renglones) para mandar por WhatsApp.
 // Se arma en el navegador con jsPDF (sin servidor). Comprobante NO fiscal.
+import { metodoLabel } from "@/lib/metodos";
 import { discountLabel } from "@/lib/descuento";
 
 export type TicketPdfData = {
@@ -65,7 +66,7 @@ export async function ticketPdf(d: TicketPdfData): Promise<Blob> {
   doc.setFontSize(7.5); doc.setFont("courier", "normal"); doc.text(`${units} ${units === 1 ? "artículo" : "artículos"}`, M, y); y += 3.6;
   if (s.discount > 0) { row("Subtotal", money(s.subtotal), 8.5); row(discountLabel(s.subtotal, s.discount), "-" + money(s.discount), 8.5); }
   y += 1; row("TOTAL", money(s.total), 12, true); y += 0.8;
-  for (const p of s.payments) row(p.method === "cash" ? "Efectivo" : "Transferencia", money(p.amount), 8.5);
+  for (const p of s.payments) row(metodoLabel(p.method), money(p.amount), 8.5);
   hr();
   center(b.footer || "¡Gracias por su compra!", 8.5, true); y += 0.5;
   center("Comprobante no válido como factura", 7);

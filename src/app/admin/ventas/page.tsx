@@ -88,6 +88,7 @@ function Ventas() {
           <div><kbd>↑</kbd> <kbd>↓</kbd> elegir de la lista</div>
           <div><kbd>F2</kbd> cobrar</div>
           <div><kbd>Esc</kbd> limpiar búsqueda</div>
+          <div><kbd>F10</kbd> artículo rápido</div>
         </div>
 
         <Link href="/admin/caja" className="side-note" style={{ color: "#0891b2", fontWeight: 600, textDecoration: "none" }}>Totales y cierre en Caja →</Link>

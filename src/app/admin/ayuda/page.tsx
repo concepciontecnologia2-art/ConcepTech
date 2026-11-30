@@ -23,8 +23,8 @@ const GUIA: Seccion[] = [
       ]},
       { q: "¿Qué significan los candados?", pasos: [
         "Sin candado: cualquier usuario puede entrar (Ventas, Clientes, Proveedores, Saphirus).",
-        "Candado + \"Administrador\": pide usuario y contraseña de un administrador (Tienda web, Compras y modificar Artículos).",
-        "Candado + \"Solo el dueño\": pide el usuario y contraseña del dueño (Caja, Contabilidad, Usuarios).",
+        "Candado + \"Administrador\": pide usuario y contraseña de administrador (Tienda web, Compras y modificar Artículos).",
+        "En Caja, Contabilidad y Usuarios pide la clave principal (la del dueño).",
         "Al salir de esa sección se vuelve a bloquear sola. También podés tocar \"Bloquear\" arriba a la derecha.",
       ]},
       { q: "Los números de colores en el menú", pasos: [
@@ -62,7 +62,7 @@ const GUIA: Seccion[] = [
     ],
   },
   {
-    id: "caja", titulo: "Caja", href: "/admin/caja", color: "#059669", acceso: "Solo el dueño",
+    id: "caja", titulo: "Caja", href: "/admin/caja", color: "#059669", acceso: "Administrador",
     intro: "Abrir y cerrar la caja, ver el resumen del día y registrar ingresos o retiros.",
     temas: [
       { q: "Abrir la caja", pasos: [
@@ -193,7 +193,7 @@ const GUIA: Seccion[] = [
     ],
   },
   {
-    id: "contabilidad", titulo: "Contabilidad", href: "/admin/contabilidad", color: "#db2777", acceso: "Solo el dueño",
+    id: "contabilidad", titulo: "Contabilidad", href: "/admin/contabilidad", color: "#db2777", acceso: "Administrador",
     intro: "Ganancias, gastos, capital en mercadería y cierres de caja.",
     temas: [
       { q: "¿Qué muestra?", pasos: [
@@ -211,7 +211,7 @@ const GUIA: Seccion[] = [
     ],
   },
   {
-    id: "usuarios", titulo: "Usuarios", href: "/admin/usuarios", color: "#475569", acceso: "Solo el dueño",
+    id: "usuarios", titulo: "Usuarios", href: "/admin/usuarios", color: "#475569", acceso: "Administrador",
     intro: "Quién puede usar el sistema y con qué permisos.",
     temas: [
       { q: "Crear un usuario", pasos: [

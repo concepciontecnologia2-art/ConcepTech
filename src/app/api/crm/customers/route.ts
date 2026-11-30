@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { rows } = await pool.query(
-      `SELECT c.id, c.name, c.phone, c.email, c.dni_cuit, c.city, c.customer_type, c.active, c.created_at,
+      `SELECT c.id, c.name, c.phone, c.email, c.dni_cuit, c.address, c.city, c.customer_type, c.active, c.created_at,
               COALESCE(st.purchases, 0)::int  AS purchases,
               COALESCE(st.spent, 0)::float    AS spent,
               st.last_purchase

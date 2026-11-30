@@ -46,6 +46,7 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
   const [cat, setCat] = useState("");
   const [onlyStock, setOnlyStock] = useState(false);
   const [cats, setCats] = useState<string[]>([]);
+  const [catalog, setCatalog] = useState<number | null>(null);   // total de artículos cargados en el sistema
   const ref = useRef<HTMLInputElement>(null);
   const req = useRef(0);
 
@@ -69,12 +70,18 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
       if (my !== req.current) return;           // llegó tarde: ya se pidió otra búsqueda
       if (!r.ok || !d) { setErr("No se pudieron cargar los artículos"); return; }
       setErr(""); setTotal(d.total); setLoaded(true);
+      if (!qDeb && !cat && d.counts) setCatalog(d.counts.all);
       setList((prev) => (offset ? [...prev, ...d.items] : d.items));
     } catch { if (my === req.current) setErr("No se pudieron cargar los artículos"); }
     finally { if (my === req.current) setLoading(false); }
   }, [qDeb, cat, onlyStock]);
   useEffect(() => { load(0); }, [load]);
   const searching = loading || q.trim() !== qDeb;
+  useEffect(() => {   // total del catálogo (para "X resultados de N")
+    fetch("/api/products/lista?limit=1", { credentials: "include", cache: "no-store" })
+      .then((r) => r.ok ? r.json() : null).then((d) => d?.counts && setCatalog(d.counts.all)).catch(() => {});
+  }, []);
+  const filtered = !!(qDeb || cat || onlyStock);
 
   return (
     <div>
@@ -82,7 +89,7 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700 }}>Artículos</h1>
-          <p style={{ fontSize: 13, color: "#888", marginTop: 2 }}>Consulta de precios y stock.</p>
+          <p style={{ fontSize: 13, color: "#888", marginTop: 2 }}>Consulta de precios y stock.{catalog != null && <> · <b style={{ color: "#344054" }}>{catalog.toLocaleString("es-AR")} artículos</b> en total</>}</p>
         </div>
         {onEdit && (
           <button onClick={onEdit} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 14px", borderRadius: 9, border: "1px solid rgba(0,180,216,.4)", background: "rgba(0,180,216,.08)", color: "#0891b2", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
@@ -102,6 +109,9 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
           Solo con stock
         </label>
       </div>
+      {loaded && filtered && !searching && catalog != null && (
+        <p style={{ fontSize: 13, color: "#475467", margin: "-4px 0 8px" }}><b>{total.toLocaleString("es-AR")}</b> resultados de {catalog.toLocaleString("es-AR")}</p>
+      )}
       {err && <div className="ac-empty" style={{ color: "#ef4444" }}>{err}</div>}
       <div className="ac-list">
         {!loaded && !err && <div className="ac-empty">Cargando…</div>}

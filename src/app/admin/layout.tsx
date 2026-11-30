@@ -97,6 +97,40 @@ const BASE_CSS = `
     .adm-tab{padding:10px 10px 8px;font-size:13px}
   }
   @media(max-width:479px){ .adm-who{display:none} }
+
+  /* ═══ TEMA AZUL — pedido del cliente: el fondo blanco cansa la vista ═══ */
+  .adm{background:#d6e4f3}
+  .adm-head{background:linear-gradient(90deg,#0f3a6b,#1c5799);border-bottom:0;color:#fff}
+  .adm-head .adm-brand-txt p:first-child span{color:#7fdcf0 !important}
+  .adm-head .adm-sub{color:#b9d1ec}
+  .adm-head .adm-logo{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff}
+  .adm-head .adm-who b{color:#fff}
+  .adm-head .adm-role,.adm-head .adm-role.admin{color:#b9d1ec}
+  .adm-head .adm-help{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.28);color:#fff}
+  .adm-head .adm-help:hover,.adm-head .adm-help.on{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.45)}
+  .adm-head .adm-out{background:#fff;border-color:#fff;color:#0f3a6b}
+  .adm-head .adm-out:hover{background:#e6eef8}
+  .adm-head .adm-mode{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
+  .adm-head .adm-mode button{color:#0f3a6b}
+  .adm-nav{background:#e7f0fa;border-bottom:1px solid #bcd2ea}
+  .adm-tab{color:#2d4462}
+  .adm-tab .ico{color:#6684a8}
+  .adm-tab.active{color:#0f4c8a;border-bottom-color:#1c5799;background:rgba(28,87,153,.08)}
+  .adm-tab.active .ico{color:#1c5799}
+  .adm-subnav{background:#eef4fb;border-bottom:1px solid #cfdeee}
+  ::-webkit-scrollbar-track{background:#dbe6f2}::-webkit-scrollbar-thumb{background:#9fb6d2}
+
+  /* Listados con renglones alternados (blanco / celeste), como el programa anterior:
+     ayuda a no confundirse de renglón al elegir un artículo */
+  .adm .ac-row:nth-child(even),
+  .adm .tp-prow:nth-child(even),
+  .adm .res-row:nth-child(even),
+  .adm .pos-cart .cart-row:nth-child(odd):not(.cart-th),
+  .adm .sl-item:nth-child(even) .sl-row,
+  .adm .sp-rows .sp-row:nth-child(even),
+  .adm .row:nth-child(even){background:#e8f1fb}
+  .adm .res-row.on,.adm .tp-prow:hover,.adm .row:hover{background:#cfe2f7}
+  .adm .pos-cart .cart-row.flash{background:#bfe6f5}
 `;
 
 function Login({ onLogin }: { onLogin: (u: AdminUser) => void }) {
@@ -296,7 +330,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                       <span className="ico"><SectionIcon name={s.icon} size={17} /></span>
                       {s.label}
                       {s.adminOnly && !(s.owner ? admin?.owner : admin) && (
-                        <span className="adm-lock" title={s.owner ? "Solo el dueño" : "Pide clave de administrador"}><SectionIcon name="lock" size={12} /></span>
+                        <span className="adm-lock" title="Pide clave de administrador"><SectionIcon name="lock" size={12} /></span>
                       )}
                       {s.href === "/admin/caja" && badges.cajaAbierta && <span className="adm-dot" title="Caja abierta" />}
                       {s.href === "/admin/pedidos" && badges.pendingOrders > 0 && <span className="adm-badge">{badges.pendingOrders}</span>}

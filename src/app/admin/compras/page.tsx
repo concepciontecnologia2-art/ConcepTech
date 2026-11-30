@@ -7,6 +7,7 @@
 // 4) Al confirmar: suma stock, actualiza costos (y precios con % si se elige)
 // También se puede cargar a mano, sin foto.
 // ═══════════════════════════════════════════════════════════════════
+import { Slot } from "@/components/Slot";
 import { isSheet, sheetLines, SHEET_ACCEPT } from "@/lib/planilla";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { prepareFile } from "@/lib/prepareFile";
@@ -295,6 +296,14 @@ export default function ComprasPage() {
           ? { text: files[0].text, supplier_id: supplierId || null }
           : { images: files.map(({ mime, data }) => ({ mime, data })), supplier_id: supplierId || null }),
       });
+      cargarLectura(d);
+    } catch (e: any) { setErr(e.message); setStep("subir"); }
+  };
+
+  // Pasa a la revisión lo que leyó la IA (lo usan la factura y los módulos opcionales, ej. carga por voz)
+  const cargarLectura = (d: any) => {
+    setErr("");
+    {
       if (d.supplier) setSupplierId(String(d.supplier.id));
       setNumber(d.invoice.numero || ""); setDate(d.invoice.fecha || ""); setInvoiceTotal(d.invoice.total);
       setAddIva(!!d.invoice.iva_discriminado);
@@ -309,9 +318,9 @@ export default function ComprasPage() {
         // Lo que no está en el sistema se carga como ARTÍCULO NUEVO con el nombre de la factura
         create: l.product_id ? null : { name: niceName(l.nombre_es || l.descripcion), category_id: l.suggested_category_id ? String(l.suggested_category_id) : "", sku: l.codigo || "", ai: !!l.category_by_ai },
       })));
-      if (!d.lines.length) setErr("La IA no encontró productos en la foto. Probá con una foto más clara o cargalos a mano.");
+      if (!d.lines.length) setErr(d.emptyMsg || "La IA no encontró productos en la foto. Probá con una foto más clara o cargalos a mano.");
       setStep("revisar");
-    } catch (e: any) { setErr(e.message); setStep("subir"); }
+    }
   };
 
   const manual = () => {
@@ -448,6 +457,9 @@ export default function ComprasPage() {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <button className="cp-btn primary" disabled={!files.length} onClick={read}>✨ Leer con IA</button>
             <button className="cp-btn" onClick={manual}>Cargar a mano, sin foto</button>
+            {/* Módulos opcionales (por ejemplo, dictar la compra por voz) */}
+            <Slot name="compras.subir" supplierId={supplierId || null} cargarLectura={cargarLectura}
+              setError={setErr} setLeyendo={(on: boolean) => setStep(on ? "leyendo" : "subir")} />
           </div>
         </div>
       )}

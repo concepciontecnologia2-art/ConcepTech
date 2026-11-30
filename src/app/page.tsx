@@ -31,7 +31,7 @@ export default function HomePage() {
   }
 };
 
-   useEffect(() => {
+  useEffect(() => {
     loadData(); // carga una sola vez al entrar
   }, []);
 

@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     // Costo de cada línea: el guardado al vender; si es una venta vieja, el costo actual del producto
     const COST = `si.quantity * COALESCE(si.unit_cost, p.cost_price)`;
 
-    const [summary, pay, cost, mov, movList, web, byDay, bySeller, byCat, top, sessions, capital, capitalByCat] = await Promise.all([
+    const [summary, pay, cost, mov, movList, web, byDay, bySeller, byCat, top, sessions, capital, capitalByCat, patSet, porLlegar] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) FILTER (WHERE status = 'completed')::int                  AS count,
                 COALESCE(SUM(total) FILTER (WHERE status = 'completed'), 0)::float    AS total,
@@ -140,7 +140,20 @@ export async function GET(req: NextRequest) {
          FROM products p LEFT JOIN categories c ON c.id = p.category_id
          WHERE p.stock_quantity > 0
          GROUP BY 1 ORDER BY retail_value DESC`),
+      // Patrimonio: efectivo y mercadería por llegar los carga el dueño a mano
+      pool.query(`SELECT key, value, updated_at FROM business_settings WHERE key IN ('patrimonio_efectivo','patrimonio_por_llegar')`),
+      // Referencia para "por llegar": lo pedido a proveedores que todavía no llegó, al costo
+      pool.query(
+        `SELECT COALESCE(SUM(oi.quantity), 0)::int AS units,
+                COUNT(DISTINCT o.id)::int AS orders,
+                COALESCE(SUM(oi.quantity * p.cost_price), 0)::float AS cost_value,
+                COALESCE(SUM(oi.quantity) FILTER (WHERE p.cost_price IS NULL OR p.cost_price = 0), 0)::int AS no_cost_units
+         FROM supplier_orders o JOIN supplier_order_items oi ON oi.order_id = o.id
+         LEFT JOIN products p ON p.id = oi.product_id
+         WHERE o.status = 'sent'`),
     ]);
+    const setting = (k: string) => patSet.rows.find((r: any) => r.key === k);
+    const numSetting = (k: string) => { const n = Number(setting(k)?.value); return Number.isFinite(n) ? n : 0; };
 
     const s = summary.rows[0], c = cost.rows[0], m = mov.rows[0];
     const gross = s.total - c.cost;
@@ -161,6 +174,12 @@ export async function GET(req: NextRequest) {
       topProducts: top.rows,
       sessions: sessions.rows,
       capital: { ...capital.rows[0], byCategory: capitalByCat.rows },
+      patrimonio: {
+        efectivo: numSetting("patrimonio_efectivo"),
+        por_llegar: numSetting("patrimonio_por_llegar"),
+        updated_at: [setting("patrimonio_efectivo")?.updated_at, setting("patrimonio_por_llegar")?.updated_at].filter(Boolean).sort().pop() || null,
+        pedidos_enviados: porLlegar.rows[0],
+      },
     });
   } catch (e) { return errorResponse(e); }
 }

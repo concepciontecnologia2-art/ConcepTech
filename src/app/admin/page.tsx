@@ -64,7 +64,7 @@ export default function AdminHome() {
               <span className="tile-t" style={{ display: "block" }}>{s.label}</span>
               <span className="tile-d" style={{ display: "block" }}>{s.desc}</span>
               {s.soon && <span className="tile-soon">Próximamente</span>}
-              {s.adminOnly && !s.soon && <span className="tile-soon" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><SectionIcon name="lock" size={11} /> {s.owner ? "Solo el dueño" : "Administrador"}</span>}
+              {s.adminOnly && !s.soon && <span className="tile-soon" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><SectionIcon name="lock" size={11} /> Administrador</span>}
             </span>
             <kbd className="tile-k">{i + 1}</kbd>
           </Link>

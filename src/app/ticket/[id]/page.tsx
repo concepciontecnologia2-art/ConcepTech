@@ -6,6 +6,7 @@
 // /ticket/123?k=CLAVE    → link PÚBLICO que se le manda al cliente por WhatsApp
 // Sin la clave, los datos vienen de /api/pos/sales/[id]: sin sesión iniciada no muestra nada.
 // ═══════════════════════════════════════════════════════════════════
+import { metodoLabel } from "@/lib/metodos";
 import { discountLabel } from "@/lib/descuento";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -152,7 +153,7 @@ export default function TicketPage() {
                 )}
                 <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}</span><span>{money(s.total)}</span></div>
                 {s.payments.map((p, i) => (
-                  <div key={i} className="row"><span>{p.method === "cash" ? "Efectivo" : "Transferencia"}</span><span>{money(p.amount)}</span></div>
+                  <div key={i} className="row"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
                 ))}
                 <div className="hr" />
                 <div className="c">

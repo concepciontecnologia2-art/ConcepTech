@@ -1,4 +1,5 @@
 "use client";
+import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { fmtPhone } from "@/lib/phone";
@@ -36,7 +37,7 @@ const initials = (name: string) =>
 // ─── Tipos ──────────────────────────────────────────────────────────
 export type Tab = "clientes" | "proveedores";
 type CustomerRow = {
-  id: number; name: string; phone: string | null; email: string | null; dni_cuit: string | null; city: string | null;
+  id: number; name: string; phone: string | null; email: string | null; dni_cuit: string | null; city: string | null; address?: string | null;
   customer_type: "retail" | "wholesale"; active: boolean; purchases: number; spent: number; last_purchase: string | null;
 };
 type Customer = CustomerRow & { address: string | null; notes: string | null; created_at: string };
@@ -121,7 +122,10 @@ function Thumb({ src }: { src: string | null }) {
     : <div style={{ width: 34, height: 34, borderRadius: 7, background: "#f3f4f6", flexShrink: 0 }} />;
 }
 
-function Info({ k, v, href }: { k: string; v: string | null | undefined; href?: string }) {
+function Info({ k, v, href, always }: { k: string; v: string | null | undefined; href?: string; always?: boolean }) {
+  if (!v && always) return (
+    <div className="info-row"><span className="info-k">{k}</span><span className="info-v" style={{ color: "#98a2b3", fontWeight: 500 }}>Sin cargar · tocá Editar</span></div>
+  );
   if (!v) return null;
   return (
     <div className="info-row">
@@ -209,8 +213,8 @@ function CustomerForm({ initial, onSaved, onClose }: { initial: Customer | null;
         </div>
         <div className="form-2">
           <div>
-            <label style={label}>DOMICILIO</label>
-            <input value={f.address} onChange={set("address")} style={inp} />
+            <label style={label}>DIRECCIÓN</label>
+            <input value={f.address} onChange={set("address")} placeholder="Calle, número, barrio" style={inp} />
           </div>
           <div>
             <label style={label}>CIUDAD</label>
@@ -383,9 +387,10 @@ function CustomerPanel({ id, onChanged, onClose }: { id: number; onChanged: () =
             <Info k="Teléfono" v={fmtPhone(c.phone)} href={c.phone ? `tel:+${c.phone}` : undefined} />
             <Info k="DNI / CUIT" v={c.dni_cuit} />
             <Info k="Email" v={c.email} href={c.email ? `mailto:${c.email}` : undefined} />
-            <Info k="Domicilio" v={c.address} />
+            <Info k="Dirección" v={c.address} always
+              href={c.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.address, c.city].filter(Boolean).join(", "))}` : undefined} />
             <Info k="Ciudad" v={c.city} />
-            {!c.phone && !c.dni_cuit && !c.email && !c.address && !c.city && <Empty text="Sin datos de contacto. Tocá Editar para agregarlos." />}
+
           </div>
           {c.notes && <div className="notes">{c.notes}</div>}
         </Section>
@@ -418,7 +423,7 @@ function CustomerPanel({ id, onChanged, onClose }: { id: number; onChanged: () =
                     {more > 0 && <span style={{ color: "#9ca3af" }}> +{more} más</span>}
                   </span>
                   {v.status === "voided" ? <span className="pill pill-red">Anulada</span>
-                    : <span className="line-meta">{v.methods.map((m) => (m === "cash" ? "Efectivo" : "Transf.")).join(" + ")}</span>}
+                    : <span className="line-meta">{v.methods.map((m) => metodoLabel(m, true)).join(" + ")}</span>}
                   <span className="line-amt">{fmt(v.total)}</span>
                 </button>
                 {open && (
@@ -832,7 +837,7 @@ function Crm({ tab }: { tab: Tab }) {
                     {c.name}
                     {c.customer_type === "wholesale" && <span className="pill pill-violet" style={{ marginLeft: 6 }}>Mayorista</span>}
                   </span>
-                  <span className="row-sub">{[fmtPhone(c.phone), c.city, c.dni_cuit].filter(Boolean).join(" · ") || "Sin datos de contacto"}</span>
+                  <span className="row-sub">{[fmtPhone(c.phone), c.address, c.city, c.dni_cuit].filter(Boolean).join(" · ") || "Sin datos de contacto"}</span>
                 </span>
                 <span className="row-right">
                   <span className="row-amt">{c.purchases ? fmt(c.spent) : "—"}</span>

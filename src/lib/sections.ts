@@ -6,6 +6,8 @@
 // owner     → solo el DUEÑO, con su usuario y contraseña únicos (Caja, Contabilidad, Usuarios).
 // ═══════════════════════════════════════════════════════════════════
 
+import { extraSections } from "@/lib/extras";
+
 export type Role = "admin" | "vendedor";
 
 export type Section = {
@@ -31,9 +33,16 @@ export const SECTIONS: Section[] = [
   { href: "/admin/pedido-saphirus", label: "Saphirus", desc: "Armar el pedido de aromas", icon: "drop", color: "#db2777" },
   { href: "/admin/pedidos", label: "Tienda web", desc: "Pedidos de la página", icon: "globe", color: "#0284c7", adminOnly: true, match: ["/admin/resumen"] },
   { href: "/admin/compras", label: "Compras", desc: "Cargar facturas por foto", icon: "camera", color: "#0d9488", adminOnly: true, match: ["/admin/carga-stock"] },
+  // ↓ acá se suman las secciones de los módulos opcionales instalados (src/extras)
   { href: "/admin/usuarios", label: "Usuarios", desc: "Vendedores y permisos", icon: "lock", color: "#475569", adminOnly: true, owner: true },
   { href: "/admin/ayuda", label: "Ayuda", desc: "Guía de uso y atajos", icon: "help", color: "#0e7490", noTab: true },
 ];
+
+// Módulos opcionales instalados: sus secciones van antes de "Usuarios"
+{
+  const i = SECTIONS.findIndex((s) => s.href === "/admin/usuarios");
+  SECTIONS.splice(i < 0 ? SECTIONS.length : i, 0, ...extraSections());
+}
 
 // Todos ven todas las secciones; las de administrador muestran un candado
 export const visibleSections = (_role?: Role | null) => SECTIONS;
@@ -61,4 +70,11 @@ export const ICONS = {
   drop: "M12 3c3.5 4.2 6 7.6 6 10.8A6 6 0 0 1 6 13.8C6 10.6 8.5 7.2 12 3z M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5",
   home: "M3 11l9-8 9 8 M5 10v10h14V10",
   help: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5 M12 17.5h.01",
+  // íconos disponibles para los módulos opcionales
+  wallet: "M3 7a2 2 0 0 1 2-2h13v4 M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z M16 14.5h.01",
+  quote: "M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6",
+  spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
+  chat: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z M8.5 12h.01 M12 12h.01 M15.5 12h.01",
+  report: "M4 4h16v16H4z M8 16v-4 M12 16V8 M16 16v-6",
+  broom: "M14 4l6 6 M17 7l-7 7 M10 14l-6 6 M6.5 11.5l6 6 M4 17l3 3",
 } as const;

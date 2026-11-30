@@ -1,6 +1,7 @@
 // POST → importación masiva desde Excel (solo admin)
-// { updates: [{ id, price_retail, price_wholesale, stock_quantity, stock_level, available }],
-//   creates: [{ name, category_id, price_retail, price_wholesale, stock_quantity, stock_level, available }] }
+// { updates: [{ id, price_retail, price_wholesale, stock_quantity, stock_level, available, cost_price? }],
+//   creates: [{ name, category_id, price_retail, price_wholesale, stock_quantity, stock_level, available, cost_price? }] }
+// cost_price: si el Excel trae el costo se guarda; si no viene (o es 0) se deja el que ya tenía.
 // Los cambios de stock quedan registrados en stock_movements.
 import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
@@ -15,6 +16,7 @@ export async function POST(req: NextRequest) {
   const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
   const creates: any[] = Array.isArray(b.creates) ? b.creates : [];
   const stockOf = (v: unknown) => Math.max(0, Math.trunc(Number(v) || 0));
+  const costOf = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1e9 ? Math.round(n * 100) / 100 : null; };
 
   let updated = 0; let created = 0; let err = 0;
   const client = await pool.connect();
@@ -28,8 +30,9 @@ export async function POST(req: NextRequest) {
         if (!prev) throw new Error("no existe");
         const qty = stockOf(p.stock_quantity);
         await client.query(
-          `UPDATE products SET price_retail=$1, price_wholesale=$2, stock_quantity=$3, stock_level=$4, available=$5 WHERE id=$6`,
-          [p.price_retail, p.price_wholesale, qty, p.stock_level, p.available, p.id]
+          `UPDATE products SET price_retail=$1, price_wholesale=$2, stock_quantity=$3, stock_level=$4, available=$5,
+                  cost_price = COALESCE($7, cost_price) WHERE id=$6`,
+          [p.price_retail, p.price_wholesale, qty, p.stock_level, p.available, p.id, costOf(p.cost_price)]
         );
         if (qty !== prev.stock_quantity) {
           await client.query(
@@ -50,9 +53,9 @@ export async function POST(req: NextRequest) {
       try {
         const qty = stockOf(p.stock_quantity);
         const { rows: [np] } = await client.query(
-          `INSERT INTO products (name,description,category_id,price_retail,price_wholesale,stock_quantity,stock_level,available,featured,is_offer,is_new,image_url)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,false,false,null) RETURNING id`,
-          [p.name, "", p.category_id, p.price_retail, p.price_wholesale, qty, p.stock_level, p.available]
+          `INSERT INTO products (name,description,category_id,price_retail,price_wholesale,stock_quantity,stock_level,available,featured,is_offer,is_new,image_url,cost_price)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,false,false,null,$9) RETURNING id`,
+          [p.name, "", p.category_id, p.price_retail, p.price_wholesale, qty, p.stock_level, p.available, costOf(p.cost_price)]
         );
         if (qty > 0) {
           await client.query(

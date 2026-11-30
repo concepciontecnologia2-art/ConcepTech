@@ -1,5 +1,6 @@
 "use client";
 // TIENDA PANEL — Artículos (lista + editar/agregar), Sin foto, Pedidos web y Resumen de la tienda.
+import { Slot } from "@/components/Slot";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { uploadProductImage } from "@/lib/uploadImage";
 import { toWhatsApp } from "@/lib/phone";
@@ -66,6 +67,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
   const [ordSearch, setOrdSearch]   = useState("");
   const [catFilter, setCatFilter]   = useState("all");
   const [prodFilter, setProdFilter] = useState<ProdFilter>("all");
+  const [sfSaph, setSfSaph]         = useState(false);   // Sin foto: false = artículos · true = Saphirus
   const [searchProd, setSearchProd] = useState("");
   const [showAdjust, setShowAdjust] = useState(false);
   const [form, setForm]             = useState<Form|null>(null);
@@ -168,7 +170,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
     const my = ++listReq.current;
     const sp = new URLSearchParams({ offset:String(offset), limit:String(PAGE) });
     if (qDeb) sp.set("q", qDeb);
-    if (tab==="sinfoto") { sp.set("f","sinfoto"); sp.set("sort","stockdesc"); }
+    if (tab==="sinfoto") { sp.set("f", sfSaph ? "sinfotosaph" : "sinfoto"); sp.set("sort","stockdesc"); }
     else { if (catFilter!=="all") sp.set("cat", catFilter); if (prodFilter!=="all") sp.set("f", prodFilter); }
     setProdLoading(true);
     try {
@@ -178,7 +180,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
       setProducts(prev => offset ? [...prev, ...d.items] : d.items);
       setProdTotal(d.total); setProdCounts(d.counts||{});
     } catch {} finally { if (my === listReq.current) setProdLoading(false); }
-  }, [qDeb, tab, catFilter, prodFilter, PAGE]);
+  }, [qDeb, tab, catFilter, prodFilter, PAGE, sfSaph]);
   const fetchProducts = useCallback(() => fetchList(0), [fetchList]);
   useEffect(()=>{ if (tab==="products" || tab==="sinfoto") fetchList(0); },[tab, fetchList]);
 
@@ -451,6 +453,21 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
   const updates: any[] = [];
   const creates: any[] = [];
 
+  // Columna de COSTO (StockFacil la puede llamar "P.COSTO", "COSTO", "PRECIO COSTO", etc.)
+  const normKey = (k:string) => k.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^A-Z0-9]/g,"");
+  const costKey = rows.length ? Object.keys(rows[0]).find(k=>normKey(k).includes("COSTO")) : undefined;
+  // Acepta 5600 · "5,600.00" · "5.600,00" · "$ 5.600"
+  const toNum = (v:any) => {
+    if (typeof v === "number") return v;
+    let t = String(v??"").replace(/[^0-9.,-]/g,"");
+    const lc = t.lastIndexOf(","), ld = t.lastIndexOf(".");
+    if (lc > -1 && ld > -1) t = lc > ld ? t.replace(/\./g,"").replace(",",".") : t.replace(/,/g,"");
+    else if (lc > -1) t = /,\d{3}$/.test(t) ? t.replace(/,/g,"") : t.replace(",",".");
+    else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g,"");   // "5.600" = cinco mil seiscientos
+    return Number(t);
+  };
+  let conCosto = 0;
+
   for (const row of rows) {
     const rawNombre = (row.DETALLE || row.NOMBRE || "").toString();
     const nombre = limpiarNombre(rawNombre);
@@ -462,6 +479,9 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
     const precioMay = Number(row["P.VENTA"]  || row.PRECIO_MAYORISTA || 0);
     const stock     = Number(row.STOCK ?? row.stock ?? 0);
     const familia   = (row.FAMILIA || row.CATEGORIA || "").toString().trim().toUpperCase();
+    const costoRaw  = costKey ? toNum(row[costKey]) : 0;
+    const costo     = Number.isFinite(costoRaw) && costoRaw > 0 ? costoRaw : null;
+    if (costo) conCosto++;
 
     const prod = prodMap.get(nombre);
 
@@ -473,6 +493,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
         stock_quantity:  stock,
         stock_level:     stock > 10 ? "alto" : stock > 3 ? "medio" : "bajo",
         available:       stock > 0,
+        cost_price:      costo,
       });
     } else {
       const catName = inferirCategoria(nombre, familia);
@@ -486,6 +507,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
         stock_quantity:  stock,
         stock_level:     stock > 10 ? "alto" : stock > 3 ? "medio" : "bajo",
         available:       stock > 0,
+        cost_price:      costo,
       });
     }
   }
@@ -518,7 +540,9 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
 
   fetchProducts();
   setImporting(false);
-  alert(`${updated} actualizados, ${created} creados${err>0?`, ${err} con error`:""}`);
+  alert(`${updated} actualizados, ${created} creados${err>0?`, ${err} con error`:""}.\n`
+    + (costKey ? `Costo: se cargó en ${conCosto} artículos (columna «${costKey}»).`
+               : `El Excel no trae una columna de COSTO, así que el costo no se modificó.`));
 };
   const downloadFact = (order:any) => {
     const lines = order.items?.map((i:any)=>`  - ${i.qty}x ${i.name}: ${fmt(i.qty*i.price)}`).join("\n")||"";
@@ -847,13 +871,17 @@ ${lines}
             <div className="tp-head">
               <div>
                 <h2 className="tp-title">Sin foto</h2>
-                <p className="tp-sub">{qDeb ? `${prodTotal} sin foto con esa búsqueda` : `${prodTotal} artículos sin imagen`} · tocá uno para subirle la foto</p>
+                <p className="tp-sub">{qDeb ? `${prodTotal} sin foto con esa búsqueda` : `${prodTotal} ${sfSaph ? "Saphirus" : "artículos"} sin imagen`} · tocá uno para subirle la foto</p>
               </div>
             </div>
             <div className="tp-filters">
               <input className="tp-search" value={searchProd} onChange={e=>setSearchProd(e.target.value)} placeholder="Buscar por nombre o código…"/>
+              <div className="tp-chips">
+                <button className={`tp-chip${!sfSaph?" on":""}`} onClick={()=>setSfSaph(false)}>Artículos <em>{prodCounts.sinfoto ?? ""}</em></button>
+                <button className={`tp-chip${sfSaph?" on":""}`} onClick={()=>setSfSaph(true)}>Saphirus <em>{prodCounts.sinfotosaph ?? ""}</em></button>
+              </div>
             </div>
-            {!searching&&prodTotal===0&&<p className="tp-empty">{qDeb ? "No hay artículos sin foto con esa búsqueda." : "Todos los artículos tienen foto. 🎉"}</p>}
+            {!searching&&prodTotal===0&&<p className="tp-empty">{qDeb ? "No hay artículos sin foto con esa búsqueda." : sfSaph ? "Todos los Saphirus tienen foto. 🎉" : "Todos los artículos tienen foto. 🎉"}</p>}
             <div className="tp-sfgrid">
               {shownProds.map((p:any)=>{ const t = stockTag(qtyOf(p)); return (
                 <label key={p.id} className="tp-sf">
@@ -925,6 +953,8 @@ ${lines}
                     </label>
                   </div>
                   <p className="tp-hint">Podés elegir varias fotos a la vez.</p>
+                  {/* Módulos opcionales (por ejemplo, completar con IA desde una foto) */}
+                  <Slot name="articulo.form" form={form} setForm={setForm} categories={categories} suppliers={suppliersList} />
                 </aside>
 
                 {/* Columna de datos */}

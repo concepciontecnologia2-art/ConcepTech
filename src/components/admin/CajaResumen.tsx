@@ -4,6 +4,7 @@
 // Lo vendido hoy vs. ayer, ventas por hora, cómo pagaron, más vendidos,
 // por agotarse, últimas ventas y últimos 7 días.
 // ═══════════════════════════════════════════════════════════════════
+import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { fmtWhen } from "@/components/admin/pos";
@@ -337,7 +338,7 @@ export default function CajaResumen({ refreshKey = 0 }: { refreshKey?: number })
                   <span className="lc-td-pay">
                     {methods.map((m) => (
                       <span key={m} className="lc-method" style={{ color: m === "cash" ? "#047857" : AC_DARK, background: m === "cash" ? "rgba(16,185,129,.1)" : AC_SOFT }}>
-                        {m === "cash" ? "Efectivo" : "Transf."}
+                        {metodoLabel(m, true)}
                       </span>
                     ))}
                   </span>
