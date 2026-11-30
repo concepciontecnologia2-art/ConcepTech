@@ -9,6 +9,7 @@
 // Vista: a la izquierda los proveedores; a la derecha sus productos para tildar.
 // Abajo, la barra con lo elegido y el botón para ver y mandar el mensaje.
 // ═══════════════════════════════════════════════════════════════════
+import { useConfig } from "@/components/admin/useConfig";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { buildGroupMessage, type GroupSection } from "@/lib/reposicion";
@@ -278,6 +279,7 @@ function SupplierItems({ s, sel, setSel, onBack }: { s: Sup; sel: Sel; setSel: (
 function MessageModal({ initial, count, groupUrl, onClose, onSent }: {
   initial: string; count: number; groupUrl: string | null; onClose: () => void; onSent: (text: string) => Promise<void>;
 }) {
+  const waMode = useConfig().config.wa_mode;
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -285,7 +287,7 @@ function MessageModal({ initial, count, groupUrl, onClose, onSent }: {
 
   const send = async () => {
     if (!text.trim()) return;
-    sendToGroup(text);              // en el mismo clic: abre WhatsApp con el texto (y lo deja copiado)
+    sendToGroup(text, waMode);              // en el mismo clic: abre WhatsApp con el texto (y lo deja copiado)
     setBusy(true); setErr("");
     try { await onSent(text); }
     catch (e: any) { setErr(`Se abrió WhatsApp, pero no se pudo registrar el pedido: ${e.message}`); setBusy(false); }
@@ -327,6 +329,7 @@ function MessageModal({ initial, count, groupUrl, onClose, onSent }: {
 
 // ─── Pantalla ───────────────────────────────────────────────────────
 export default function ReposicionPage() {
+  const waMode = useConfig().config.wa_mode;   // Configuración → Ventas → WhatsApp en la compu
   const [d, setD] = useState<Data | null>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -562,7 +565,7 @@ export default function ReposicionPage() {
                           )}
                         </div>
                         <div className="rp-oacts">
-                          {o.message_text && <button className="rp-btn" onClick={() => sendToGroup(o.message_text!)}>Reenviar al grupo</button>}
+                          {o.message_text && <button className="rp-btn" onClick={() => sendToGroup(o.message_text!, waMode)}>Reenviar al grupo</button>}
                           <button className="rp-btn" onClick={() => close(o, "cancelled")}>Cancelar</button>
                           <button className="rp-btn green" onClick={() => close(o, "received")}>✓ Llegó</button>
                         </div>

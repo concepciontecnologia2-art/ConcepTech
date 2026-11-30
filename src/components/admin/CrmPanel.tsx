@@ -1,4 +1,5 @@
 "use client";
+import { waHref, waTarget, type WaMode } from "@/lib/whatsapp";
 import { useConfig } from "@/components/admin/useConfig";
 import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -29,7 +30,8 @@ const ago = (s: string | null) => {
   return fmtDate(s);
 };
 
-const waLink = (p: string | null, text = "") => (p ? `https://wa.me/${p}${text ? `?text=${encodeURIComponent(text)}` : ""}` : "");
+// WhatsApp: app instalada o WhatsApp Web según Configuración → Ventas
+const waLink = (p: string | null, text = "", mode: WaMode = "web") => (p ? waHref(p, text, mode) : "");
 const initials = (name: string) =>
   name.replace(/\[[^\]]*\]/g, " ").split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean)
     .slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
@@ -316,6 +318,7 @@ function SupplierForm({ initial, onSaved, onClose }: { initial: Supplier | null;
 // FICHA DEL CLIENTE
 // ═══════════════════════════════════════════════════════════════════
 function CustomerPanel({ id, onChanged, onClose }: { id: number; onChanged: () => void; onClose: () => void }) {
+  const waMode = useConfig().config.wa_mode;
   const [d, setD] = useState<CustomerDetail | null>(null);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
@@ -370,7 +373,7 @@ function CustomerPanel({ id, onChanged, onClose }: { id: number; onChanged: () =
 
       <div className="panel-pad" style={{ display: "grid", gap: 16 }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {c.phone && <a href={waLink(c.phone, `Hola ${c.name.split(" ")[0]}! Te escribimos de Concepción Tecnología.`)} target="_blank" rel="noopener noreferrer" style={btn("wa")}><WaIcon /> WhatsApp</a>}
+          {c.phone && <a href={waLink(c.phone, `Hola ${c.name.split(" ")[0]}! Te escribimos de Concepción Tecnología.`, waMode)} target={waTarget(waLink(c.phone, "", waMode))} rel="noopener noreferrer" style={btn("wa")}><WaIcon /> WhatsApp</a>}
           <button onClick={() => setEditing(true)} style={btn("cyan")}>Editar</button>
           <button onClick={toggleActive} style={btn("gray")}>{c.active ? "Desactivar" : "Reactivar"}</button>
           {s.purchases === 0 && <button onClick={remove} style={btn("red")}>Borrar</button>}
@@ -578,7 +581,7 @@ function AddProducts({ supplier, onDone, onClose }: { supplier: Supplier; onDone
 }
 
 function SupplierPanel({ id, onChanged, onClose }: { id: number; onChanged: () => void; onClose: () => void }) {
-  const REORDER_AT = useConfig().config.stock_reorder_at;   // Configuración → Stock y pedidos
+  const { stock_reorder_at: REORDER_AT, wa_mode: waMode } = useConfig().config;   // Configuración
   const [d, setD] = useState<SupplierDetail | null>(null);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);
@@ -637,7 +640,7 @@ function SupplierPanel({ id, onChanged, onClose }: { id: number; onChanged: () =
 
       <div className="panel-pad panel-body">
         <div className="panel-actions">
-          {s.whatsapp && <a href={waLink(s.whatsapp, "Hola! Te escribimos de Concepción Tecnología.")} target="_blank" rel="noopener noreferrer" style={btn("wa")}><WaIcon /> WhatsApp</a>}
+          {s.whatsapp && <a href={waLink(s.whatsapp, "Hola! Te escribimos de Concepción Tecnología.", waMode)} target={waTarget(waLink(s.whatsapp, "", waMode))} rel="noopener noreferrer" style={btn("wa")}><WaIcon /> WhatsApp</a>}
           <button onClick={() => setEditing(true)} style={btn("cyan")}>Editar</button>
           <button onClick={toggleActive} style={btn("gray")}>{s.active ? "Desactivar" : "Reactivar"}</button>
           <button onClick={remove} style={btn("red")}>Borrar</button>
@@ -660,7 +663,7 @@ function SupplierPanel({ id, onChanged, onClose }: { id: number; onChanged: () =
 
         <Section title="Datos">
           <div className="info">
-            <Info k="WhatsApp" v={fmtPhone(s.whatsapp)} href={s.whatsapp ? waLink(s.whatsapp) : undefined} />
+            <Info k="WhatsApp" v={fmtPhone(s.whatsapp)} href={s.whatsapp ? waLink(s.whatsapp, "", waMode) : undefined} />
             <Info k="Teléfono" v={s.phone} href={s.phone ? `tel:${s.phone}` : undefined} />
             <Info k="CUIT" v={s.cuit} />
             <Info k="Email" v={s.email} href={s.email ? `mailto:${s.email}` : undefined} />

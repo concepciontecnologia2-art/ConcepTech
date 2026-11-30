@@ -1,4 +1,5 @@
-// POST { phone, name?, customer_id? } → guarda el número al que se mandó el ticket por WhatsApp,
+// POST { phone, name?, customer_id? } → marca la venta como "ticket enviado por WhatsApp" (SQL 17)
+//   y guarda el número al que se mandó,
 //   para no tener que escribirlo la próxima vez:
 //   • si la venta ya tiene cliente sin teléfono → se le guarda el teléfono
 //   • si no tiene cliente: se usa el cliente elegido, o el que ya tenga ese número,
@@ -6,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser, errorResponse, withTransaction, PosError } from "@/lib/pos";
 import { normalizePhone, optText } from "@/lib/crm";
+import { pool } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -48,6 +50,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       }
       return { customer_id: cid, created };
     });
-    return NextResponse.json(result);
+    // Queda marcada como enviada (el botón WhatsApp de "Ventas de hoy" se desactiva).
+    // Si todavía no se corrió el SQL 17 (no existe la columna), se sigue sin marcar.
+    let sent_at: string | null = null;
+    try {
+      const { rows: [r] } = await pool.query(
+        `UPDATE sales SET whatsapp_sent_at = NOW(), whatsapp_sent_to = $2 WHERE id = $1 RETURNING whatsapp_sent_at`, [saleId, phone]);
+      sent_at = r?.whatsapp_sent_at ?? null;
+    } catch (e: any) { if (e?.code !== "42703") throw e; }
+    return NextResponse.json({ ...result, sent_at });
   } catch (e) { return errorResponse(e); }
 }

@@ -1,6 +1,7 @@
 "use client";
 // TIENDA PANEL — Artículos (lista + editar/agregar), Sin foto, Pedidos web y Resumen de la tienda.
 import { useConfig } from "@/components/admin/useConfig";
+import { openWa } from "@/lib/whatsapp";
 import { Slot } from "@/components/Slot";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { uploadProductImage } from "@/lib/uploadImage";
@@ -45,7 +46,7 @@ const NO_IMG = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http
 
 
 export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNew?: boolean }) {
-  const lowMax = useConfig().config.stock_low_max;
+  const { stock_low_max: lowMax, wa_mode: waMode } = useConfig().config;
   const router = useRouter();
   // Pedidos web: solo los que se ven (se piden de a 10), más contadores y totales que calcula la base
   const [orders, setOrders]         = useState<any[]>([]);
@@ -582,9 +583,9 @@ ${lines}
 
   const sendFactWsp = (o:any) => {
     const lines = o.items?.map((i:any)=>`- ${i.qty}x ${i.name}: ${fmt(i.qty*i.price)}`).join("\n")||"";
-    const msg = encodeURIComponent(`*Factura Concepción Tecnología*\n\nCliente: ${o.customer_name}\nEntrega: ${o.delivery_type==="pickup"?"Retira en local":`Envío a: ${o.address}`}\n\n${lines}\n\n*Total: ${fmt(Number(o.total))}*\nEstado: ${STATUS[o.status]?.label}`);
+    const msg = (`*Factura Concepción Tecnología*\n\nCliente: ${o.customer_name}\nEntrega: ${o.delivery_type==="pickup"?"Retira en local":`Envío a: ${o.address}`}\n\n${lines}\n\n*Total: ${fmt(Number(o.total))}*\nEstado: ${STATUS[o.status]?.label}`);
     const num = toWhatsApp(String(o.phone||""));
-    window.open(num ? `https://wa.me/${num}?text=${msg}` : `https://wa.me/?text=${msg}`,"_blank");
+    openWa(num || null, msg, waMode);
   };
 
   // ── Números ─────────────────────────────────────────────

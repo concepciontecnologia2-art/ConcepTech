@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
     const { rows } = await pool.query(
       `SELECT s.id, s.price_list, s.status, s.created_at, s.voided_at, s.void_reason, s.notes,
               s.customer_id, cu.name AS customer_name, s.seller_name,
+              -- ¿Ya se mandó el ticket por WhatsApp? (to_jsonb: si todavía no se corrió el SQL 17, da vacío y no falla)
+              to_jsonb(s)->>'whatsapp_sent_at' AS wa_sent_at, to_jsonb(s)->>'whatsapp_sent_to' AS wa_sent_to,
               s.subtotal::float AS subtotal, s.discount::float AS discount, s.total::float AS total,
               COALESCE((
                 SELECT json_agg(json_build_object(

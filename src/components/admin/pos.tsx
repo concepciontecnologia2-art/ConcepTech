@@ -7,6 +7,7 @@ import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useConfig } from "@/components/admin/useConfig";
+import { openWa } from "@/lib/whatsapp";
 import CustomerPicker, { type PickedCustomer } from "@/components/admin/CustomerPicker";
 import { toWhatsApp, fmtPhone } from "@/lib/phone";
 import { ticketPdf } from "@/lib/ticketPdf";
@@ -99,6 +100,7 @@ export type Summary = {
 export type Sale = {
   id: number; status: "completed" | "voided"; created_at: string; total: number; subtotal: number; discount: number;
   price_list: string; void_reason: string | null; customer_name: string | null; seller_name?: string | null;
+  wa_sent_at?: string | null; wa_sent_to?: string | null;   // ticket ya mandado por WhatsApp (SQL 17)
   items: { name: string; quantity: number; unit_price: number; subtotal: number }[];
   payments: { method: "cash" | "transfer"; amount: number }[];
 };
@@ -275,7 +277,8 @@ function ConfirmCharge(p: {
 
 /** Ventana para mandar el ticket al WhatsApp del cliente.
  *  Recuerda los números: los de esta compu y los clientes guardados (con nombre). */
-export function ShareTicket({ saleId, onClose, afterSale = false }: { saleId: number; onClose: () => void; afterSale?: boolean }) {
+export function ShareTicket({ saleId, onClose, afterSale = false, onSent }: { saleId: number; onClose: () => void; afterSale?: boolean; onSent?: (saleId: number) => void }) {
+  const waMode = useConfig().config.wa_mode;   // Configuración → Ventas → WhatsApp en la compu
   const [data, setData] = useState<TicketData | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [pdfNote, setPdfNote] = useState("");
@@ -326,6 +329,7 @@ export function ShareTicket({ saleId, onClose, afterSale = false }: { saleId: nu
     if (!num) return;
     const who = picked?.name || name.trim() || null;
     saveRecent({ phone: num, name: who, customer_id: picked?.customer_id ?? null });
+    onSent?.(saleId);   // la venta queda como "✓ Enviado"
     api(`/api/pos/sales/${saleId}/share`, {
       method: "POST",
       body: JSON.stringify({ phone: num, name: picked ? null : name.trim() || null, customer_id: picked?.customer_id ?? null }),
@@ -375,8 +379,8 @@ export function ShareTicket({ saleId, onClose, afterSale = false }: { saleId: nu
       return;
     }
     if (num) {
-      const w = window.open(`https://wa.me/${num}?text=${encodeURIComponent(`¡Hola! Te envío el comprobante de tu compra (N° ${String(saleId).padStart(6, "0")}). Te lo adjunto en PDF.`)}`, "_blank", "noopener");
-      log("chat de WhatsApp", w === null ? "abierto (o bloqueado por el navegador: revisá el aviso de ventanas emergentes)" : "abierto");
+      const ok = openWa(num, `¡Hola! Te envío el comprobante de tu compra (N° ${String(saleId).padStart(6, "0")}). Te lo adjunto en PDF.`, waMode);
+      log("chat de WhatsApp", ok ? "abierto" : "bloqueado por el navegador: revisá el aviso de ventanas emergentes");
       remember();
       setPdfNote(`Se descargó ${pdfFile.name}. En el chat que se abrió, tocá el clip 📎 y adjuntalo.`);
     } else {
@@ -387,7 +391,7 @@ export function ShareTicket({ saleId, onClose, afterSale = false }: { saleId: nu
   const send = () => {
     if (!data || !num) return;
     // Se abre en el mismo clic (si no, el navegador lo bloquea)
-    window.open(`https://wa.me/${num}?text=${encodeURIComponent(ticketMessage(data))}`, "_blank", "noopener");
+    openWa(num, ticketMessage(data), waMode);   // app instalada o WhatsApp Web (Configuración → Ventas)
     remember();   // queda guardado (y el cliente se crea si se escribió el nombre) — no frena el envío si falla
     onClose();
   };
@@ -548,6 +552,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; saleId?: number } | null>(null);
   const [shareId, setShareId] = useState<number | null>(null);
+  const [sentIds, setSentIds] = useState<Set<number>>(new Set());   // tickets ya mandados por WhatsApp
   const [autoTicket, setAutoTicket] = useState(config.pos_print);
   const [lastAdded, setLastAdded] = useState<number | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -918,12 +923,19 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
                 <button onClick={() => printTicket(msg.saleId!)} style={{ ...btn("gray"), padding: "5px 10px", fontSize: 12 }}>
                   🖨 Imprimir de nuevo
                 </button>
-                <button onClick={() => setShareId(msg.saleId!)} style={{ ...btn("green"), padding: "5px 10px", fontSize: 12 }}>
-                  📱 Enviar por WhatsApp
-                </button>
+                {sentIds.has(msg.saleId!) ? (
+                  <button disabled title="El ticket ya se mandó por WhatsApp" style={{ ...btn("gray"), padding: "5px 10px", fontSize: 12, color: "#15803d", cursor: "default" }}>
+                    ✓ Enviado por WhatsApp
+                  </button>
+                ) : (
+                  <button onClick={() => setShareId(msg.saleId!)} style={{ ...btn("green"), padding: "5px 10px", fontSize: 12 }}>
+                    📱 Enviar por WhatsApp
+                  </button>
+                )}
               </div>
             )}
-        {shareId && <ShareTicket saleId={shareId} afterSale onClose={() => { setShareId(null); setTimeout(() => searchRef.current?.focus(), 50); }} />}
+        {shareId && <ShareTicket saleId={shareId} afterSale onSent={(id) => setSentIds((x) => new Set(x).add(id))}
+                                 onClose={() => { setShareId(null); setTimeout(() => searchRef.current?.focus(), 50); }} />}
           </div>
         )}
         {quickOpen && <QuickItem onAdd={addQuick} onClose={() => { setQuickOpen(false); setTimeout(() => searchRef.current?.focus(), 0); }} />}
@@ -950,6 +962,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
   const [loading, setLoading] = useState(true);
   const [voiding, setVoiding] = useState<Sale | null>(null);
   const [shareId, setShareId] = useState<number | null>(null);
+  const [sentIds, setSentIds] = useState<Set<number>>(new Set());   // tickets ya mandados por WhatsApp
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "cash" | "transfer" | "voided">("all");
   const [open, setOpen] = useState<number | null>(null);
@@ -1038,7 +1051,14 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                   <span className="sl-muted">{x.payments.length > 1 ? "Mixto" : metodoLabel(x.payments[0]?.method || "cash")}</span>
                   <span className="r sl-total">{fmt(x.total)}</span>
                   <span className="sl-acts" onClick={(e) => e.stopPropagation()}>
-                    <button onClick={() => setShareId(x.id)} title="Enviar ticket por WhatsApp" className="sl-wa">WhatsApp</button>
+                    {x.wa_sent_at || sentIds.has(x.id) ? (
+                      <button disabled className="sl-wa sent"
+                              title={`Ticket ya enviado por WhatsApp${x.wa_sent_to ? ` a ${x.wa_sent_to}` : ""}${x.wa_sent_at ? ` · ${new Date(x.wa_sent_at).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : ""}`}>
+                        ✓ Enviado
+                      </button>
+                    ) : (
+                      <button onClick={() => setShareId(x.id)} title="Enviar ticket por WhatsApp" className="sl-wa">WhatsApp</button>
+                    )}
                     <button onClick={() => printTicket(x.id)} title="Imprimir ticket" aria-label="Imprimir ticket" className="sl-btn sl-print">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>
                     </button>
@@ -1068,7 +1088,8 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
         </div>
       )}
 
-      {shareId && <ShareTicket saleId={shareId} onClose={() => setShareId(null)} />}
+      {shareId && <ShareTicket saleId={shareId} onSent={(id) => setSentIds((x) => new Set(x).add(id))}
+                               onClose={() => { setShareId(null); load(); }} />}
       {voiding && (
         <Modal onClose={() => setVoiding(null)}>
           <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular venta #{voiding.id}</h3>
@@ -1337,6 +1358,7 @@ export const POS_CSS = `
   .sl-acts .sl-print{padding:5px 8px;color:#475467}
   .sl-acts .sl-print:hover{background:#f2f4f7}
   .sl-acts .sl-wa{background:#dcfce7;border-color:#86efac;color:#15803d}
+  .sl-acts .sl-wa.sent{background:#f2f4f7;border-color:#d0d5dd;color:#16a34a;cursor:default;opacity:1}
   .sl-acts .red{background:#fef2f2;border-color:#fecaca;color:#dc2626}
   .sl-chev{color:#98a2b3;font-size:12px;width:12px;text-align:center}
   .sl-detail{padding:4px 12px 12px 170px;display:grid;gap:4px}

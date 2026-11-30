@@ -152,6 +152,10 @@ export default function ConfiguracionPage() {
                       value={f.pos_print} onChange={(v) => set("pos_print", v)} />
               <Toggle label="Pedir confirmación antes de cobrar" hint="La ventana «¿Cobrar $…?» antes de registrar la venta."
                       value={f.pos_confirm} onChange={(v) => set("pos_confirm", v)} />
+              <Field label="WhatsApp en la compu"
+                     hint="«Aplicación» abre el WhatsApp instalado en la compu (tiene que estar instalado y con sesión iniciada). La primera vez Chrome pregunta «¿Abrir WhatsApp?»: tildá «Permitir siempre». En el celular siempre abre la app.">
+                <Seg value={f.wa_mode} onChange={(v) => set("wa_mode", v)} options={[["app", "Aplicación instalada"], ["web", "WhatsApp Web"]]} />
+              </Field>
             </div>
           )}
 
@@ -207,7 +211,7 @@ export default function ConfiguracionPage() {
 // "Valores de fábrica" solo para la pestaña abierta: conserva lo de las otras pestañas
 const TAB_KEYS: Record<Tab, (keyof Config)[]> = {
   ticket: ["ticket_width_mm", "ticket_font", "ticket_copies", "business_name", "ticket_address", "ticket_phone", "ticket_cuit", "ticket_header", "ticket_footer"],
-  ventas: ["pos_price_list", "pos_payment", "pos_print", "pos_confirm"],
+  ventas: ["pos_price_list", "pos_payment", "pos_print", "pos_confirm", "wa_mode"],
   stock: ["stock_reorder_at", "stock_low_max", "order_qty"],
   apariencia: ["ui_font", "ui_zebra"],
 };

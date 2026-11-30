@@ -42,7 +42,7 @@ const WaIcon = () => (
 );
 
 export default function SaphirusPedido() {
-  const orderQty = useConfig().config.order_qty;   // Configuración → Stock y pedidos (Textil/Aerosol/Varilla: 12)
+  const { order_qty: orderQty, wa_mode: waMode } = useConfig().config;   // Configuración → Stock y pedidos (Textil/Aerosol/Varilla: 12)
   const [data, setData] = useState<Data | null>(null);
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -198,7 +198,7 @@ export default function SaphirusPedido() {
   const send = async () => {
     if (!supplier || !lineCount) return;
     // WhatsApp se abre en el mismo clic con el mensaje (se elige el grupo); después se registra
-    sendToGroup(message);
+    sendToGroup(message, waMode);
     setSending(true); setErr("");
     try {
       await api("/api/saphirus", {

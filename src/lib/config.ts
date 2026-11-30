@@ -22,6 +22,7 @@ export type Config = {
   pos_payment: "cash" | "transfer";
   pos_print: boolean;               // "Imprimir: Sí" prendido al entrar a Ventas
   pos_confirm: boolean;             // ventana de confirmación antes de cobrar
+  wa_mode: "web" | "app";           // en la compu: WhatsApp Web o la aplicación instalada
   // ── Stock y pedidos ──
   stock_reorder_at: number;         // con esta cantidad o menos aparece en "Pedidos a proveedores"
   stock_low_max: number;            // "Stock bajo" = de 1 hasta este número
@@ -45,6 +46,7 @@ export const CONFIG_DEFAULTS: Config = {
   pos_payment: "cash",
   pos_print: false,
   pos_confirm: true,
+  wa_mode: "web",
   stock_reorder_at: 2,
   stock_low_max: 3,
   order_qty: 10,
@@ -80,6 +82,7 @@ export function parseConfigValue<K extends keyof Config>(key: K, raw: unknown): 
     case "ticket_copies":  return oneOf(raw, [1, 2, 3] as const) as Config[K] | null;
     case "pos_price_list": return oneOf(raw, ["wholesale", "retail"] as const) as Config[K] | null;
     case "pos_payment":    return oneOf(raw, ["cash", "transfer"] as const) as Config[K] | null;
+    case "wa_mode":        return oneOf(raw, ["web", "app"] as const) as Config[K] | null;
     case "stock_reorder_at": return int(raw, 0, 100) as Config[K] | null;
     case "stock_low_max":    return int(raw, 1, 100) as Config[K] | null;
     case "order_qty":        return int(raw, 1, 999) as Config[K] | null;

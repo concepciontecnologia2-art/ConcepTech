@@ -1,11 +1,11 @@
 // Enviar un mensaje al grupo de WhatsApp del negocio (se usa en la pantalla)
-import { shareUrl } from "@/lib/reposicion";
+import { openWa, type WaMode } from "@/lib/whatsapp";
 
 /** Copia el mensaje y abre WhatsApp con el texto puesto para elegir el grupo.
  *  Tiene que llamarse directo desde el clic (si no, el navegador bloquea la ventana). */
-export function sendToGroup(text: string) {
+export function sendToGroup(text: string, mode: WaMode = "web") {
   try { navigator.clipboard?.writeText(text).catch(() => {}); } catch {}
-  window.open(shareUrl(text), "_blank", "noopener");
+  openWa(null, text, mode);
 }
 
 export async function copyText(text: string) {
