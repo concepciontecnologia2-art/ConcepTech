@@ -1,9 +1,9 @@
 "use client";
+import { useConfig } from "@/components/admin/useConfig";
 import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { fmtPhone } from "@/lib/phone";
-import { REORDER_AT } from "@/lib/reposicion";
 
 // ═══════════════════════════════════════════════════════════════════
 // CLIENTES (/admin/clientes) Y PROVEEDORES (/admin/proveedores)
@@ -578,6 +578,7 @@ function AddProducts({ supplier, onDone, onClose }: { supplier: Supplier; onDone
 }
 
 function SupplierPanel({ id, onChanged, onClose }: { id: number; onChanged: () => void; onClose: () => void }) {
+  const REORDER_AT = useConfig().config.stock_reorder_at;   // Configuración → Stock y pedidos
   const [d, setD] = useState<SupplierDetail | null>(null);
   const [err, setErr] = useState("");
   const [editing, setEditing] = useState(false);

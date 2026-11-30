@@ -5,19 +5,18 @@
 // que se manda al GRUPO de WhatsApp del negocio (no a cada proveedor).
 // ═══════════════════════════════════════════════════════════════════
 
-/** Con esta cantidad o menos, el producto hay que pedirlo */
+/** Valores de fábrica. Los que se usan de verdad salen de Configuración → Stock y pedidos
+ *  (stock_reorder_at y order_qty); estos quedan por si no hay nada guardado. */
 export const REORDER_AT = 2;
-
-/** Cantidad que se pide por defecto (se puede cambiar antes de enviar) */
 export const DEFAULT_ORDER_QTY = 10;
 
 /**
- * Cantidad sugerida para pedir: 10 unidades (lo que más se pide).
+ * Cantidad sugerida para pedir: la de Configuración (10 de fábrica).
  * Si el producto tiene un mínimo cargado y el doble del mínimo da más, se usa eso.
  */
-export function suggestedQty(stock: number, minStock: number) {
-  const target = minStock > REORDER_AT ? minStock * 2 - Math.max(0, stock) : 0;
-  return Math.max(DEFAULT_ORDER_QTY, target);
+export function suggestedQty(stock: number, minStock: number, reorderAt = REORDER_AT, orderQty = DEFAULT_ORDER_QTY) {
+  const target = minStock > reorderAt ? minStock * 2 - Math.max(0, stock) : 0;
+  return Math.max(orderQty, target);
 }
 
 /**
@@ -29,8 +28,8 @@ export function saphirusBulto(name: string): number | null {
   return /\b(textil|textiles|aerosol|aerosoles|varilla|varillas)\b/.test(n) ? 12 : null;
 }
 
-/** Cantidad sugerida para un producto Saphirus: el bulto, o 10 si no viene en bulto */
-export const saphirusSuggested = (name: string) => saphirusBulto(name) ?? DEFAULT_ORDER_QTY;
+/** Cantidad sugerida para un producto Saphirus: el bulto, o la cantidad de Configuración */
+export const saphirusSuggested = (name: string, orderQty = DEFAULT_ORDER_QTY) => saphirusBulto(name) ?? orderQty;
 
 export type OrderLine = { name: string; sku?: string | null; quantity: number };
 

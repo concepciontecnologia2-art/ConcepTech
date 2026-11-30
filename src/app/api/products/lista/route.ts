@@ -13,24 +13,27 @@ import { pool } from "@/lib/db";
 import { requireUser, errorResponse } from "@/lib/pos";
 import { isAdminRequest } from "@/lib/auth";
 import { SAPHIRUS_LIKE } from "@/lib/reposicion";
+import { getConfig } from "@/lib/configDb";
 export const dynamic = "force-dynamic";
 
 // Saphirus: el nombre dice "Saphirus" o el proveedor es Saphirus
 const SAPH = `(p.name ILIKE '${SAPHIRUS_LIKE}' OR EXISTS (SELECT 1 FROM suppliers sx WHERE sx.id = p.supplier_id AND sx.name ILIKE '${SAPHIRUS_LIKE}'))`;
 const NOFOTO = "(p.image_url IS NULL OR p.image_url = '')";
-const FILTROS: Record<string, string> = {
+// "Stock bajo" = de 1 hasta el número de Configuración → Stock y pedidos (3 de fábrica)
+const filtrosCon = (low: number): Record<string, string> => ({
   sinstock: "p.stock_quantity <= 0",
-  bajo:     "p.stock_quantity BETWEEN 1 AND 3",
+  bajo:     `p.stock_quantity BETWEEN 1 AND ${Math.max(1, Math.trunc(low) || 3)}`,
   sinfoto:  `(${NOFOTO} AND NOT ${SAPH})`,
   sinfotosaph: `(${NOFOTO} AND ${SAPH})`,
   ocultos:  "NOT p.available",
   constock: "p.stock_quantity > 0",
-};
+});
 const SIN_ACENTO = (col: string) => `translate(lower(${col}), 'áéíóúüñ', 'aeiouun')`;
 
 export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
+    const FILTROS = filtrosCon((await getConfig()).stock_low_max);
     const sp = req.nextUrl.searchParams;
     const q = (sp.get("q") || "").trim().slice(0, 100);
     const cat = (sp.get("cat") || "").trim().slice(0, 100);

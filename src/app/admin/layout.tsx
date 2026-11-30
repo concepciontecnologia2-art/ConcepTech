@@ -13,6 +13,8 @@ import { usePathname } from "next/navigation";
 import { visibleSections, sectionOf, keepsAdmin } from "@/lib/sections";
 import { AdminUserContext, SectionIcon, AdminUnlock, type AdminUser, type AdminAccess } from "@/components/admin/session";
 import PasswordInput from "@/components/PasswordInput";
+import { ConfigContext } from "@/components/admin/useConfig";
+import { CONFIG_DEFAULTS, type Config } from "@/lib/config";
 
 type Badges = { pendingOrders: number; sinFoto: number; lowStock: number; cajaAbierta: boolean; toReorder?: number };
 
@@ -122,13 +124,13 @@ const BASE_CSS = `
 
   /* Listados con renglones alternados (blanco / celeste), como el programa anterior:
      ayuda a no confundirse de renglón al elegir un artículo */
-  .adm .ac-row:nth-child(even),
-  .adm .tp-prow:nth-child(even),
-  .adm .res-row:nth-child(even),
-  .adm .pos-cart .cart-row:nth-child(odd):not(.cart-th),
-  .adm .sl-item:nth-child(even) .sl-row,
-  .adm .sp-rows .sp-row:nth-child(even),
-  .adm .row:nth-child(even){background:#e8f1fb}
+  .adm.zebra .ac-row:nth-child(even),
+  .adm.zebra .tp-prow:nth-child(even),
+  .adm.zebra .res-row:nth-child(even),
+  .adm.zebra .pos-cart .cart-row:nth-child(odd):not(.cart-th),
+  .adm.zebra .sl-item:nth-child(even) .sl-row,
+  .adm.zebra .sp-rows .sp-row:nth-child(even),
+  .adm.zebra .row:nth-child(even){background:#e8f1fb}
   .adm .res-row.on,.adm .tp-prow:hover,.adm .row:hover{background:#cfe2f7}
   .adm .pos-cart .cart-row.flash{background:#bfe6f5}
 `;
@@ -199,6 +201,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       .catch(() => setUser(null));
   }, []);
 
+  // Configuración del negocio (sección Configuración): la usan Ventas, Stock y la apariencia
+  const [config, setConfig] = useState<Config>(CONFIG_DEFAULTS);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const reloadConfig = useCallback(async () => {
+    try {
+      const r = await fetch("/api/config", { credentials: "include", cache: "no-store" });
+      if (r.ok) { setConfig({ ...CONFIG_DEFAULTS, ...(await r.json()) }); setConfigLoaded(true); }
+    } catch {}
+  }, []);
+  useEffect(() => { if (user) reloadConfig(); }, [user, reloadConfig]);
+
   // Manifest propio del admin (para instalarlo como app en el celular)
   useEffect(() => {
     const link = document.querySelector("link[rel='manifest']");
@@ -234,7 +247,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   useEffect(() => {
     const el = topRef.current;
     if (!el) return;
-    const set = () => document.documentElement.style.setProperty("--adm-top-h", `${el.offsetHeight}px`);
+    const set = () => {
+      document.documentElement.style.setProperty("--adm-top-h", `${el.offsetHeight}px`);
+      document.documentElement.style.setProperty("--adm-top-raw", `${el.offsetHeight}`);
+    };
     set();
     const ro = new ResizeObserver(set);
     ro.observe(el);
@@ -285,7 +301,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <AdminUserContext.Provider value={{ user, admin, setAdmin, lock }}>
-      <div className="adm">
+    <ConfigContext.Provider value={{ config, loaded: configLoaded, reload: reloadConfig, setConfig }}>
+      <div className={`adm${config.ui_zebra ? " zebra" : ""}`}>
         {style}
 
         <div className="adm-top" ref={topRef}>
@@ -358,12 +375,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
         </div>
 
-        <main className="adm-wrap adm-main">
+        {/* Tamaño de letra (Configuración → Apariencia): agranda el contenido, no la barra de arriba.
+            Lo que queda fijo arriba dentro del contenido se corrige para que no quede un hueco. */}
+        <main className="adm-wrap adm-main" style={config.ui_font !== 100
+          ? { zoom: config.ui_font / 100, ["--adm-top-h" as any]: `calc(var(--adm-top-raw) * 1px / ${config.ui_font / 100})` }
+          : undefined}>
           {blocked
             ? <AdminUnlock key={pathname} ownerOnly={needsOwner} section={pathname?.startsWith("/admin/sin-foto") ? "Artículos sin foto" : current!.label} />
             : children}
         </main>
       </div>
+    </ConfigContext.Provider>
     </AdminUserContext.Provider>
   );
 }

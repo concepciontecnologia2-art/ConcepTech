@@ -19,6 +19,6 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const data = await getTicketData(id);
     if (!data) throw new PosError("Ticket no encontrado", 404);
     const { customer_phone: _p, seller_name: _s, customer_doc: _d, customer_address: _a, ...sale } = data.sale;
-    return NextResponse.json({ sale: { ...sale, seller_name: null, customer_doc: null, customer_address: null }, business: data.business });
+    return NextResponse.json({ sale: { ...sale, seller_name: null, customer_doc: null, customer_address: null }, business: data.business, print: data.print });
   } catch (e) { return errorResponse(e); }
 }

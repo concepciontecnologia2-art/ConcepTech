@@ -1,5 +1,6 @@
 "use client";
 // TIENDA PANEL — Artículos (lista + editar/agregar), Sin foto, Pedidos web y Resumen de la tienda.
+import { useConfig } from "@/components/admin/useConfig";
 import { Slot } from "@/components/Slot";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { uploadProductImage } from "@/lib/uploadImage";
@@ -19,9 +20,10 @@ const STATUS:Record<string,{label:string;color:string;bg:string}> = {
 // Stock: el nivel se calcula solo a partir de la cantidad
 const qtyOf = (p:any) => Number(p?.stock_quantity ?? 0) || 0;
 const levelOf = (q:number) => q > 10 ? "alto" : q > 3 ? "medio" : "bajo";
-const stockTag = (q:number) =>
+// "Bajo" = de 1 hasta el número de Configuración → Stock y pedidos (3 de fábrica)
+const stockTag = (q:number, low = 3) =>
   q <= 0  ? {label:"Sin stock", color:"#b91c1c", bg:"#fee2e2"} :
-  q <= 3  ? {label:"Bajo",      color:"#c2410c", bg:"#ffedd5"} :
+  q <= low ? {label:"Bajo",     color:"#c2410c", bg:"#ffedd5"} :
   q <= 10 ? {label:"Medio",     color:"#a16207", bg:"#fef9c3"} :
             {label:"Alto",      color:"#047857", bg:"#d1fae5"};
 
@@ -43,6 +45,7 @@ const NO_IMG = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http
 
 
 export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNew?: boolean }) {
+  const lowMax = useConfig().config.stock_low_max;
   const router = useRouter();
   // Pedidos web: solo los que se ven (se piden de a 10), más contadores y totales que calcula la base
   const [orders, setOrders]         = useState<any[]>([]);
@@ -598,7 +601,7 @@ ${lines}
   const PROD_FILTERS: [ProdFilter,string][] = [
     ["all","Todos"],
     ["sinstock","Sin stock"],
-    ["bajo","Stock bajo (1 a 3)"],
+    ["bajo",`Stock bajo (1 a ${lowMax})`],
     ["sinfoto","Sin foto"],
     ["ocultos","Ocultos en la web"],
   ];
@@ -679,7 +682,7 @@ ${lines}
                   <button className="tp-btn sm" onClick={()=>router.push("/admin/articulos?f=bajo")}>Ver en Artículos</button>
                 </div>
                 {lowStock.length===0&&<p className="tp-empty">No hay artículos con stock bajo.</p>}
-                {lowStock.slice(0,8).map((p:any)=>{ const t=stockTag(qtyOf(p)); return (
+                {lowStock.slice(0,8).map((p:any)=>{ const t=stockTag(qtyOf(p), lowMax); return (
                   <div key={p.id} className="tp-low">
                     <span className="tp-low-name"><b>{p.name}</b><small>{p.category_name}</small></span>
                     <Pill c={t.color} bg={t.bg}>{qtyOf(p)} u.</Pill>
@@ -828,7 +831,7 @@ ${lines}
                 <span/><span>Artículo</span><span className="r">Minorista</span><span className="r">Mayorista</span><span className="c">Stock</span><span className="c">En la web</span><span/>
               </div>
               {shownProds.map((p:any)=>{
-                const qn = qtyOf(p), t = stockTag(qn);
+                const qn = qtyOf(p), t = stockTag(qn, lowMax);
                 return (
                   <div key={p.id} className={`tp-prow${p.available?"":" off"}`}>
                     <label className="tp-pthumb" title={p.image_url?"Cambiar foto":"Subir foto"}>
@@ -883,7 +886,7 @@ ${lines}
             </div>
             {!searching&&prodTotal===0&&<p className="tp-empty">{qDeb ? "No hay artículos sin foto con esa búsqueda." : sfSaph ? "Todos los Saphirus tienen foto. 🎉" : "Todos los artículos tienen foto. 🎉"}</p>}
             <div className="tp-sfgrid">
-              {shownProds.map((p:any)=>{ const t = stockTag(qtyOf(p)); return (
+              {shownProds.map((p:any)=>{ const t = stockTag(qtyOf(p), lowMax); return (
                 <label key={p.id} className="tp-sf">
                   <span className="tp-sf-drop">
                     {uploadingId===p.id ? "Subiendo…" : <>

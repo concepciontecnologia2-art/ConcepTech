@@ -6,6 +6,7 @@
 import { metodoLabel } from "@/lib/metodos";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useConfig } from "@/components/admin/useConfig";
 import CustomerPicker, { type PickedCustomer } from "@/components/admin/CustomerPicker";
 import { toWhatsApp, fmtPhone } from "@/lib/phone";
 import { ticketPdf } from "@/lib/ticketPdf";
@@ -452,10 +453,8 @@ export function ShareTicket({ saleId, onClose, afterSale = false }: { saleId: nu
   );
 }
 
-// Imprimir el ticket al cobrar: apagado por defecto (ahora el ticket se manda por WhatsApp)
-const AUTO_TICKET_KEY = "ct_auto_ticket_v2";
-const readAutoTicket = () => { try { return localStorage.getItem(AUTO_TICKET_KEY) === "1"; } catch { return false; } };
-const saveAutoTicket = (v: boolean) => { try { localStorage.setItem(AUTO_TICKET_KEY, v ? "1" : "0"); } catch {} };
+// Imprimir el ticket al cobrar: arranca como diga Configuración → Ventas (para todo el negocio).
+// El botón "Imprimir: Sí/No" lo cambia solo mientras se está en la pantalla.
 
 export function Row({ k, v, strong, color }: { k: string; v: string; strong?: boolean; color?: string }) {
   return (
@@ -538,22 +537,30 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   const [retryN, setRetryN] = useState(0);              // para el botón "Reintentar"
   const [hi, setHi] = useState(0);
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [priceList, setPriceList] = useState<"retail" | "wholesale">("wholesale"); // pedido del cliente: mayorista por defecto
+  const { config, loaded: cfgLoaded } = useConfig();   // valores por defecto: Configuración → Ventas
+  const [priceList, setPriceList] = useState<"retail" | "wholesale">(config.pos_price_list);
   const [customer, setCustomer] = useState<PickedCustomer | null>(null);
   const [discMode, setDiscMode] = useState<"$" | "%">("$");
   const [discInput, setDiscInput] = useState("");
-  const [payMode, setPayMode] = useState<PayMode>("cash");
+  const [payMode, setPayMode] = useState<PayMode>(config.pos_payment);
   const [received, setReceived] = useState("");
   const [transferPart, setTransferPart] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; saleId?: number } | null>(null);
   const [shareId, setShareId] = useState<number | null>(null);
-  const [autoTicket, setAutoTicket] = useState(false);
+  const [autoTicket, setAutoTicket] = useState(config.pos_print);
   const [lastAdded, setLastAdded] = useState<number | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const quickSeq = useRef(0);
   const cartRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { setAutoTicket(readAutoTicket()); }, []);
+  // Cuando llega (o cambia) la configuración, se aplican sus valores si la venta todavía está vacía
+  const cartEmpty = cart.length === 0;
+  useEffect(() => {
+    if (!cfgLoaded) return;
+    setAutoTicket(config.pos_print);
+    if (cartEmpty) { setPriceList(config.pos_price_list); setPayMode(config.pos_payment); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfgLoaded, config.pos_print, config.pos_price_list, config.pos_payment]);
   const searchRef = useRef<HTMLInputElement>(null);
   const reqId = useRef(0);
   // Después de agregar, la búsqueda queda escrita (y seleccionada) y la lista se oculta
@@ -630,7 +637,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
 
   const reset = () => {
     setQ(""); setResults([]); setShowRes(true);
-    setCart([]); setDiscInput(""); setDiscMode("$"); setReceived(""); setTransferPart(""); setPayMode("cash"); setPriceList("wholesale"); setCustomer(null);
+    setCart([]); setDiscInput(""); setDiscMode("$"); setReceived(""); setTransferPart(""); setPayMode(config.pos_payment); setPriceList(config.pos_price_list); setCustomer(null);
   };
   // Cliente mayorista → pasa solo a lista mayorista
   const pickCustomer = (c: PickedCustomer | null) => {
@@ -641,7 +648,8 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   // Antes de cobrar se muestra una ventana de confirmación con el resumen de la venta.
   // null = cerrada · true/false = se va a cobrar enviando o sin enviar el ticket por WhatsApp
   const [confirmWa, setConfirmWa] = useState<boolean | null>(null);
-  const askCharge = (sendWa = true) => { if (canCharge) setConfirmWa(sendWa); };
+  // Sin confirmación (Configuración → Ventas): cobra directo
+  const askCharge = (sendWa = true) => { if (!canCharge) return; if (config.pos_confirm) setConfirmWa(sendWa); else charge(sendWa); };
 
   const charge = async (sendWa = true) => {
     setConfirmWa(null);
@@ -755,7 +763,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
                       <p className="res-name">{p.name}</p>
                       <p className="res-meta">#{p.id}{p.sku ? ` · ${p.sku}` : ""} · {p.category_name}</p>
                     </div>
-                    <span className="res-stock" style={{ color: left <= 0 ? "#ef4444" : left <= 3 ? "#d97706" : "#059669" }}>
+                    <span className="res-stock" style={{ color: left <= 0 ? "#ef4444" : left <= config.stock_low_max ? "#d97706" : "#059669" }}>
                       {left <= 0 ? "Sin stock" : `${left} en stock`}
                     </span>
                     <span className="res-price">{fmt(unitPrice(p))}</span>
@@ -879,7 +887,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
             Cobrar sin enviar
           </button>
           {/* Imprimir el ticket al cobrar: botón grande que queda prendido o apagado (se recuerda) */}
-          <button type="button" aria-pressed={autoTicket} onClick={() => { setAutoTicket(!autoTicket); saveAutoTicket(!autoTicket); }}
+          <button type="button" aria-pressed={autoTicket} onClick={() => setAutoTicket(!autoTicket)}
             title="Si está prendido, al cobrar se imprime el ticket"
             style={{ padding: "11px 8px", borderRadius: 9, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit",
                      display: "flex", alignItems: "center", justifyContent: "center", gap: 7,

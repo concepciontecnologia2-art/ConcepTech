@@ -4,6 +4,7 @@
 // pedidos web esperando confirmación.
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { getConfig } from "@/lib/configDb";
 import { requireOwner, errorResponse, getOpenSessionId, getSessionSummary } from "@/lib/pos";
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ const TZ = "America/Argentina/Tucuman";
 export async function GET(req: NextRequest) {
   const unauth = requireOwner(req); if (unauth) return unauth;
   try {
+    const LOW = (await getConfig()).stock_low_max;   // Configuración → Stock y pedidos
     const openId = await getOpenSessionId(pool);
 
     const [caja, today, pay, hourly, week, top, low, recent, web] = await Promise.all([
@@ -81,12 +83,12 @@ export async function GET(req: NextRequest) {
          LIMIT 5`
       ),
 
-      // Por agotarse (1 a 3 unidades, o menos que el mínimo); los que están en 0 se cuentan aparte
+      // Por agotarse (1 a "stock bajo" de Configuración, o menos que el mínimo); los que están en 0 se cuentan aparte
       pool.query(
         `SELECT id, name, stock_quantity, min_stock, image_url,
                 COUNT(*) OVER()::int AS total_count
          FROM products
-         WHERE available = TRUE AND stock_quantity > 0 AND stock_quantity <= GREATEST(min_stock, 3)
+         WHERE available = TRUE AND stock_quantity > 0 AND stock_quantity <= GREATEST(min_stock, ${LOW})
          ORDER BY stock_quantity ASC, name
          LIMIT 6`
       ),

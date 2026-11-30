@@ -2,9 +2,9 @@
 // POST { name, contact_name, whatsapp, phone, email, cuit, address, notes } → alta de proveedor
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { getConfig } from "@/lib/configDb";
 import { requireUser, errorResponse } from "@/lib/pos";
 import { supplierFields, checkSupplierDuplicates, likeTerm } from "@/lib/crm";
-import { REORDER_AT } from "@/lib/reposicion";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
@@ -22,10 +22,11 @@ export async function GET(req: NextRequest) {
       conds.push(`(s.name ILIKE $${i} OR COALESCE(s.contact_name,'') ILIKE $${i} OR COALESCE(s.whatsapp,'') ILIKE $${i} OR COALESCE(s.cuit,'') ILIKE $${i})`);
     }
 
+    const R = (await getConfig()).stock_reorder_at;   // Configuración → Stock y pedidos
     const { rows } = await pool.query(
       `SELECT s.id, s.name, s.contact_name, s.whatsapp, s.phone, s.email, s.cuit, s.active, s.created_at,
               COUNT(p.id)::int AS products,
-              COUNT(p.id) FILTER (WHERE p.stock_quantity <= ${REORDER_AT})::int AS to_restock,
+              COUNT(p.id) FILTER (WHERE p.stock_quantity <= ${R})::int AS to_restock,
               COUNT(p.id) FILTER (WHERE p.stock_quantity <= 0)::int AS out_of_stock
        FROM suppliers s
        LEFT JOIN products p ON p.supplier_id = s.id

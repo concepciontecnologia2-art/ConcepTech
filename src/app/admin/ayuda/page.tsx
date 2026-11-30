@@ -108,7 +108,7 @@ const GUIA: Seccion[] = [
         "Se aplica a minorista y mayorista a la vez.",
       ]},
       { q: "Filtros útiles", pasos: [
-        "Sin stock, Stock bajo (1 a 3), Sin foto y Ocultos en la web.",
+        "Sin stock, Stock bajo (de 1 hasta lo que diga Configuración, 3 de fábrica), Sin foto y Ocultos en la web.",
         "También podés exportar el listado a Excel o importar cambios desde un Excel.",
       ]},
     ],
@@ -218,6 +218,26 @@ const GUIA: Seccion[] = [
         "Tocá \"Nuevo usuario\", poné nombre, usuario y contraseña.",
         "Vendedor: vende, consulta y arma pedidos. Administrador: además modifica artículos, tienda web y compras.",
         "Para que alguien deje de entrar, desactivalo (no se borra el historial de sus ventas).",
+      ]},
+    ],
+  },
+  {
+    id: "configuracion", titulo: "Configuración", href: "/admin/configuracion", color: "#334155", acceso: "Administrador",
+    intro: "Ajustes del negocio (solo con la clave del dueño). Valen para todas las compus y celulares.",
+    temas: [
+      { q: "Impresora y ticket", pasos: [
+        "Elegí el ancho del rollo: 80 mm (el común) o 58 mm (el angosto). Si el ticket sale cortado a los costados, es de 58.",
+        "Tamaño de letra del ticket, cantidad de copias y los datos que salen impresos (nombre, dirección, teléfono, CUIT, texto arriba y al pie).",
+        "Guardá y tocá \"Imprimir ticket de prueba\". La impresora se elige en la ventana de Chrome la primera vez (márgenes: Ninguno; sin encabezados y pies).",
+      ]},
+      { q: "Ventas", pasos: [
+        "Con qué lista de precios y forma de pago arranca cada venta, si arranca con \"Imprimir: Sí\" y si pide confirmación antes de cobrar.",
+      ]},
+      { q: "Stock y pedidos", pasos: [
+        "Con cuántas unidades un artículo aparece en Pedidos a proveedores y en Saphirus, hasta cuánto es \"Stock bajo\" y cuánto se pide por defecto.",
+      ]},
+      { q: "Apariencia", pasos: [
+        "Tamaño de letra de todo el sistema y renglones alternados (blanco y celeste) en los listados.",
       ]},
     ],
   },

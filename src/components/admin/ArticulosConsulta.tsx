@@ -3,6 +3,7 @@
 // ARTÍCULOS — vista de consulta para vendedores (sin modificar nada)
 // Buscar precio y stock rápido. Modificar artículos es solo del admin.
 // ═══════════════════════════════════════════════════════════════════
+import { useConfig } from "@/components/admin/useConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 
 type P = {
@@ -34,6 +35,7 @@ const CSS = `
 `;
 
 export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
+  const lowMax = useConfig().config.stock_low_max;   // Configuración → Stock y pedidos
   // Se piden de a 10 a la base; la búsqueda espera 350 ms después de la última letra
   const PAGE = 50;   // de a 50 (la base responde igual de rápido; las fotos se cargan a medida que se ven)
   const [list, setList] = useState<P[]>([]);
@@ -118,7 +120,7 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
         {loaded && !searching && list.length === 0 && <div className="ac-empty">No hay artículos con esa búsqueda.</div>}
         {list.map((p) => {
           const st = p.stock_quantity;
-          const col = st <= 0 ? ["#b42318", "#fee4e2"] : st <= 3 ? ["#b45309", "#fff4e5"] : ["#047857", "rgba(16,185,129,.12)"];
+          const col = st <= 0 ? ["#b42318", "#fee4e2"] : st <= lowMax ? ["#b45309", "#fff4e5"] : ["#047857", "rgba(16,185,129,.12)"];
           return (
             <div key={p.id} className="ac-row">
               {p.image_url ? <img src={p.image_url} alt="" className="ac-img" loading="lazy" decoding="async" /> : <div className="ac-img" />}

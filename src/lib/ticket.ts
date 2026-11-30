@@ -1,8 +1,9 @@
 // Datos de un ticket de venta (los usan el ticket interno y el link público por WhatsApp)
 import { pool } from "@/lib/db";
+import { getConfig } from "@/lib/configDb";
 
 export async function getTicketData(id: number) {
-  const [{ rows: [sale] }, { rows: settings }] = await Promise.all([
+  const [{ rows: [sale] }, cfg] = await Promise.all([
     pool.query(
       `SELECT s.id, s.status, s.created_at, s.price_list, s.seller_name,
               s.subtotal::float AS subtotal, s.discount::float AS discount, s.total::float AS total,
@@ -18,19 +19,18 @@ export async function getTicketData(id: number) {
        WHERE s.id = $1`,
       [id]
     ),
-    pool.query(
-      `SELECT key, value FROM business_settings
-       WHERE key IN ('business_name', 'ticket_phone', 'ticket_address', 'ticket_header', 'ticket_footer')`
-    ),
+    getConfig(),
   ]);
   if (!sale) return null;
-  const s = Object.fromEntries(settings.map((r: any) => [r.key, r.value || ""]));
+  // Datos del negocio y formato de impresión: Configuración → Impresora y ticket
   const business = {
-    name: s.business_name || "Concepción Tecnología",
-    phone: s.ticket_phone || "3865 630488",
-    address: s.ticket_address || "Independencia 450 - Concepción, Tucumán",
-    header: s.ticket_header || "",
-    footer: s.ticket_footer || "¡Gracias por su compra!",
+    name: cfg.business_name,
+    phone: cfg.ticket_phone,
+    address: cfg.ticket_address,
+    cuit: cfg.ticket_cuit,
+    header: cfg.ticket_header,
+    footer: cfg.ticket_footer,
   };
-  return { sale, business };
+  const print = { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies };
+  return { sale, business, print };
 }

@@ -1,6 +1,8 @@
 "use client";
 // ═══════════════════════════════════════════════════════════════════
-// TICKET DE VENTA — 80 mm (comprobante interno, no es factura)
+// TICKET DE VENTA — 80 o 58 mm (comprobante interno, no es factura)
+// El ancho del rollo, el tamaño de letra y las copias salen de Configuración → Impresora y ticket.
+// /ticket/prueba         → ticket de prueba con los datos de Configuración (para probar la impresora)
 // /ticket/123            → se ve en pantalla con botón Imprimir
 // /ticket/123?imprimir=1 → se imprime solo (lo usa Ventas desde un marco oculto)
 // /ticket/123?k=CLAVE    → link PÚBLICO que se le manda al cliente por WhatsApp
@@ -18,8 +20,26 @@ type Data = {
     items: { name: string; quantity: number; unit_price: number; subtotal: number }[];
     payments: { method: "cash" | "transfer"; amount: number }[];
   };
-  business: { name: string; phone: string; address: string; header: string; footer: string };
+  business: { name: string; phone: string; address: string; cuit?: string; header: string; footer: string };
+  print?: { width: 58 | 80; font: "chica" | "normal" | "grande"; copies: 1 | 2 | 3 };
 };
+
+// Ticket de prueba (Configuración → "Imprimir ticket de prueba")
+function sampleData(cfg: any): Data {
+  const items = [
+    { name: "CARGADOR RAPIDO 20W USB-C", quantity: 1, unit_price: 9000, subtotal: 9000 },
+    { name: "FUNDA SILICONA SAMSUNG A54", quantity: 2, unit_price: 3500, subtotal: 7000 },
+    { name: "CABLE USB TIPO C 1 METRO REFORZADO", quantity: 1, unit_price: 2500, subtotal: 2500 },
+  ];
+  return {
+    sale: { id: 0, status: "completed", created_at: new Date().toISOString(), price_list: "retail", seller_name: "Prueba",
+            subtotal: 18500, discount: 0, total: 18500, customer_name: null, customer_doc: null, items,
+            payments: [{ method: "cash", amount: 18500 }] },
+    business: { name: cfg.business_name, phone: cfg.ticket_phone, address: cfg.ticket_address, cuit: cfg.ticket_cuit,
+                header: cfg.ticket_header, footer: cfg.ticket_footer },
+    print: { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies },
+  };
+}
 
 // Tickets largos: se imprimen en boletas de a 20 productos; la última suma todas
 const POR_BOLETA = 20;
@@ -27,26 +47,34 @@ const POR_BOLETA = 20;
 const money = (n: number) =>
   "$ " + new Intl.NumberFormat("es-AR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n || 0);
 
+// Ancho imprimible: 80 mm → 72 mm · 58 mm → 48 mm. Letra: chica / normal / grande.
+const FONT = { chica: 11, normal: 12, grande: 14 } as const;
+const css = (w: 58 | 80, f: keyof typeof FONT) => {
+  const px = FONT[f] ?? 12, inner = w === 58 ? 48 : 72;
+  return CSS.replace("__PAGE__", `${w}mm`).replace("__INNER__", `${inner}mm`).replace("__SCREEN__", `${w}mm`)
+    .replace("__FS__", `${px}px`).replace("__FSS__", `${px - 1}px`).replace("__FSN__", `${px + 4}px`).replace("__FST__", `${px + 5}px`);
+};
+
 const CSS = `
-  @page { size: 80mm auto; margin: 0; }
+  @page { size: __PAGE__ auto; margin: 0; }
   html, body { background: #fff !important; color: #000 !important; overflow: visible !important; }
-  .tk { width: 72mm; margin: 0 auto; padding: 4mm 0 6mm; font-family: "Courier New", ui-monospace, monospace; font-size: 12px; line-height: 1.35; color: #000; }
+  .tk { width: __INNER__; margin: 0 auto; padding: 4mm 0 6mm; font-family: "Courier New", ui-monospace, monospace; font-size: __FS__; line-height: 1.35; color: #000; }
   .tk * { color: #000; }
   .c { text-align: center; }
   .b { font-weight: 700; }
-  .name { font-size: 16px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+  .name { font-size: __FSN__; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
   .hr { border-top: 1px dashed #000; margin: 6px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
   .row > span:last-child { white-space: nowrap; text-align: right; }
   .item { margin: 3px 0; }
   .item-name { word-break: break-word; }
-  .small { font-size: 11px; }
-  .total { font-size: 17px; font-weight: 800; }
+  .small { font-size: __FSS__; }
+  .total { font-size: __FST__; font-weight: 800; }
   .void { border: 2px solid #000; text-align: center; font-weight: 800; font-size: 15px; padding: 4px; margin: 6px 0; }
   .screen-bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-family: system-ui, sans-serif; }
   .screen-bar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #00B4D8; background: #00B4D8; color: #fff !important; font-weight: 700; cursor: pointer; font-size: 14px; }
   .screen-bar button.ghost { background: #fff; color: #444 !important; border-color: #e5e7eb; }
-  @media screen { body { background: #e5e7eb !important; } .tk { background: #fff; padding: 6mm 4mm; margin: 16px auto; box-shadow: 0 4px 16px rgba(0,0,0,.12); width: 80mm; } }
+  @media screen { body { background: #e5e7eb !important; } .tk { background: #fff; padding: 6mm 4mm; margin: 16px auto; box-shadow: 0 4px 16px rgba(0,0,0,.12); width: __SCREEN__; } }
   .part { border: 1px solid #000; text-align: center; font-weight: 800; padding: 2px; margin-top: 4px; }
   .tk + .tk { break-before: page; page-break-before: always; }
   @media print { .screen-bar { display: none !important; } .tk + .tk { margin-top: 0; } }
@@ -64,6 +92,13 @@ export default function TicketPage() {
     setAutoPrint(qs.get("imprimir") === "1");
     const k = qs.get("k");
     setPublicView(!!k);
+    if (id === "prueba") {
+      fetch("/api/config", { credentials: "include", cache: "no-store" })
+        .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Iniciá sesión para imprimir la prueba"); return d; })
+        .then((cfg) => setData(sampleData(cfg)))
+        .catch((e) => setErr(e.message));
+      return;
+    }
     const url = k ? `/api/ticket/${encodeURIComponent(id)}?k=${encodeURIComponent(k)}` : `/api/pos/sales/${encodeURIComponent(id)}`;
     fetch(url, { credentials: "include" })
       .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "No se pudo cargar el ticket"); return d; })
@@ -83,6 +118,8 @@ export default function TicketPage() {
   if (!data) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#666" }}>Cargando…</div>;
 
   const { sale: s, business: b } = data;
+  const pr = data.print || { width: 80, font: "normal", copies: 1 };
+  const prueba = id === "prueba";
   const d = new Date(s.created_at);
   const date = d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
   const time = d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -96,25 +133,29 @@ export default function TicketPage() {
 
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: css(pr.width, pr.font) }} />
       {!autoPrint && (
         <div className="screen-bar">
           <button onClick={() => window.print()}>{publicView ? "Guardar / Imprimir" : "Imprimir"}</button>
           {!publicView && <button className="ghost" onClick={() => { window.close(); setTimeout(() => history.back(), 200); }}>Cerrar</button>}
         </div>
       )}
-      {partes.map((items, pi) => {
+      {/* Copias (Configuración): en el link público para el cliente va una sola */}
+      {Array.from({ length: publicView ? 1 : pr.copies }).flatMap((_, copia) => partes.map((items, pi) => {
         const ultima = pi === partes.length - 1, varias = partes.length > 1;
         return (
-          <div className="tk" key={pi}>
+          <div className="tk" key={`${copia}-${pi}`}>
             <div className="c">
               <div className="name">{b.name}</div>
-              {b.header && <div className="small">{b.header}</div>}
+              {b.header && <div className="small" style={{ whiteSpace: "pre-line" }}>{b.header}</div>}
               {b.address && <div className="small">{b.address}</div>}
               {b.phone && <div>Tel: {b.phone}</div>}
+              {b.cuit && <div className="small">CUIT: {b.cuit}</div>}
             </div>
             <div className="hr" />
-            <div className="row"><span className="b">Ticket N° {String(s.id).padStart(6, "0")}</span><span>{date} {time}</span></div>
+            {prueba && <div className="void">TICKET DE PRUEBA</div>}
+            {pr.copies > 1 && !publicView && <div className="c small b">{copia === 0 ? "ORIGINAL" : `COPIA ${copia}`}</div>}
+            <div className="row" style={{ flexWrap: "wrap" }}><span className="b" style={{ whiteSpace: "nowrap" }}>Ticket N° {String(s.id).padStart(6, "0")}</span><span>{date} {time}</span></div>
             {varias && <div className="part">BOLETA {pi + 1} DE {partes.length}</div>}
             <div>Cliente: {s.customer_name ? `${s.customer_name}${s.customer_doc ? ` (${s.customer_doc})` : ""}` : "Consumidor final"}</div>
             {s.customer_name && s.customer_address && <div>Dirección: {s.customer_address}</div>}
@@ -157,14 +198,14 @@ export default function TicketPage() {
                 ))}
                 <div className="hr" />
                 <div className="c">
-                  <div className="b">{b.footer}</div>
+                  <div className="b" style={{ whiteSpace: "pre-line" }}>{b.footer}</div>
                   <div className="small" style={{ marginTop: 4 }}>Comprobante no válido como factura</div>
                 </div>
               </>
             )}
           </div>
         );
-      })}
+      }))}
     </>
   );
 }

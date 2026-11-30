@@ -1,4 +1,4 @@
-// PEDIDOS A PROVEEDORES — lo que hay que pedir (automático: stock ≤ 2), de a poco.
+// PEDIDOS A PROVEEDORES — lo que hay que pedir (automático: stock ≤ el número de Configuración, 2 de fábrica), de a poco.
 //
 // GET                       → RESUMEN: proveedores con cuántos productos tienen para pedir
 //                             (sin traer los productos), pedidos enviados y link del grupo.
@@ -12,7 +12,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { requireUser, errorResponse } from "@/lib/pos";
-import { REORDER_AT, suggestedQty, isSaphirusSql, groupUrl } from "@/lib/reposicion";
+import { suggestedQty, isSaphirusSql, groupUrl } from "@/lib/reposicion";
+import { getConfig } from "@/lib/configDb";
 export const dynamic = "force-dynamic";
 
 // Proveedor "efectivo": si no tiene, o está desactivado, cuenta como "Sin proveedor" (0)
@@ -20,15 +21,16 @@ const SID = `CASE WHEN p.supplier_id IS NULL OR NOT COALESCE(s.active, FALSE) TH
 // ¿Ya está en un pedido enviado que todavía no llegó?
 const PENDING = `EXISTS (SELECT 1 FROM supplier_order_items oi JOIN supplier_orders o ON o.id = oi.order_id
                          WHERE oi.product_id = p.id AND o.status = 'sent')`;
-const BASE = `FROM products p
+// R = "pedir con R unidades o menos" · Q = cantidad por defecto (Configuración → Stock y pedidos)
+const baseSql = (R: number) => `FROM products p
               LEFT JOIN suppliers s ON s.id = p.supplier_id
-              WHERE p.stock_quantity <= ${REORDER_AT}
+              WHERE p.stock_quantity <= ${R}
                 AND NOT COALESCE(${isSaphirusSql("s")}, FALSE)`;   // Saphirus tiene su propia sección
 
-const toItem = (r: any) => ({
+const itemOf = (R: number, Q: number) => (r: any) => ({
   product_id: r.id, name: r.name, sku: r.sku, image_url: r.image_url ?? null,
   stock: r.stock_quantity, min_stock: r.min_stock,
-  suggested: suggestedQty(r.stock_quantity, r.min_stock),
+  suggested: suggestedQty(r.stock_quantity, r.min_stock, R, Q),
   pending: r.pending_order_id ? { order_id: r.pending_order_id, sent_at: r.pending_sent_at, quantity: r.pending_qty } : null,
   supplier_name: r.inactive_supplier ?? null,
   sup: Number(r.sid), sup_name: r.sup_name ?? null,
@@ -49,6 +51,10 @@ export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
     const sp = req.nextUrl.searchParams;
+    const cfg = await getConfig();
+    const R = cfg.stock_reorder_at;
+    const BASE = baseSql(R);
+    const toItem = itemOf(R, cfg.order_qty);
 
     // ── Revisar lo elegido (ids guardados en la compu) ──
     if (sp.has("ids")) {
@@ -56,7 +62,7 @@ export async function GET(req: NextRequest) {
       if (!ids.length) return NextResponse.json({ items: [] });
       const { rows } = await pool.query(
         `SELECT ${DETAIL_COLS} FROM products p LEFT JOIN suppliers s ON s.id = p.supplier_id ${PENDING_JOIN}
-         WHERE p.id = ANY($1::int[]) AND p.stock_quantity <= ${REORDER_AT} AND NOT COALESCE(${isSaphirusSql("s")}, FALSE)`, [ids]);
+         WHERE p.id = ANY($1::int[]) AND p.stock_quantity <= ${R} AND NOT COALESCE(${isSaphirusSql("s")}, FALSE)`, [ids]);
       return NextResponse.json({ items: rows.map(toItem) });
     }
 
@@ -122,7 +128,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     return NextResponse.json({
-      threshold: REORDER_AT,
+      threshold: R,
       suppliers: summary.rows,      // [{ id, name, contact_name, whatsapp, total, pending }]  (id 0 = Sin proveedor)
       openOrders: orders.rows,
       group_url: groupUrl(),

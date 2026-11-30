@@ -6,8 +6,9 @@
 //   Los renglones sin product_id son "libres" (aromas o productos que no están cargados).
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { getConfig } from "@/lib/configDb";
 import { requireUser, errorResponse, withTransaction, PosError } from "@/lib/pos";
-import { buildGroupMessage, REORDER_AT, SAPHIRUS_LIKE, groupUrl } from "@/lib/reposicion";
+import { buildGroupMessage, SAPHIRUS_LIKE, groupUrl } from "@/lib/reposicion";
 export const dynamic = "force-dynamic";
 
 // GET ?supplier=ID                       → proveedores, últimos pedidos, contadores y la 1ª página de productos
@@ -26,6 +27,8 @@ export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
     const sp = req.nextUrl.searchParams;
+    const cfg = await getConfig();                 // Configuración → Stock y pedidos
+    const R = cfg.stock_reorder_at;
     const { rows: suppliers } = await pool.query(
       `SELECT id, name, contact_name, whatsapp FROM suppliers
        WHERE active = TRUE AND name ILIKE $1 ORDER BY name`, [SAPHIRUS_LIKE]);
@@ -43,7 +46,7 @@ export async function GET(req: NextRequest) {
       let extra = "";
       const ps = [...params];
       if (lite === "bulto") extra = ` AND ${BULTO_SQL} AND NOT ${PENDING}`;
-      else if (lite === "low") extra = ` AND p.stock_quantity <= ${REORDER_AT} AND NOT ${PENDING}`;
+      else if (lite === "low") extra = ` AND p.stock_quantity <= ${R} AND NOT ${PENDING}`;
       else {
         const ids = (sp.get("ids") || "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 2000);
         if (!ids.length) return NextResponse.json({ items: [] });
@@ -58,7 +61,7 @@ export async function GET(req: NextRequest) {
     const limit = Math.min(50, Math.max(1, Number(sp.get("limit")) || PAGE));
     const where: string[] = [];
     const ps = [...params];
-    if (sp.get("low") === "1") where.push(`p.stock_quantity <= ${REORDER_AT}`);
+    if (sp.get("low") === "1") where.push(`p.stock_quantity <= ${R}`);
     for (const w of (sp.get("q") || "").trim().slice(0, 80).split(/\s+/).filter(Boolean).slice(0, 6)) {
       ps.push(`%${w}%`);
       where.push(`(p.name ILIKE $${ps.length} OR COALESCE(p.sku,'') ILIKE $${ps.length} OR COALESCE(c.name,'') ILIKE $${ps.length})`);
@@ -74,7 +77,7 @@ export async function GET(req: NextRequest) {
            WHERE oi.product_id = p.id AND o.status = 'sent' ORDER BY o.sent_at DESC LIMIT 1
          ) po ON TRUE
          WHERE`)}
-         ORDER BY (p.stock_quantity <= ${REORDER_AT}) DESC, p.name, p.id
+         ORDER BY (p.stock_quantity <= ${R}) DESC, p.name, p.id
          LIMIT ${limit} OFFSET ${offset}`, ps),
       pool.query(`SELECT COUNT(*)::int AS n ${filtered}`, ps),
     ]);
@@ -87,8 +90,8 @@ export async function GET(req: NextRequest) {
       pageQ,
       pool.query(
         `SELECT COUNT(*)::int AS total,
-                COUNT(*) FILTER (WHERE p.stock_quantity <= ${REORDER_AT})::int AS low,
-                COUNT(*) FILTER (WHERE p.stock_quantity <= ${REORDER_AT} AND NOT ${PENDING})::int AS low_open
+                COUNT(*) FILTER (WHERE p.stock_quantity <= ${R})::int AS low,
+                COUNT(*) FILTER (WHERE p.stock_quantity <= ${R} AND NOT ${PENDING})::int AS low_open
          ${BASE}`, params),
       supplier
         ? pool.query(
@@ -102,7 +105,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     return NextResponse.json({
-      threshold: REORDER_AT, suppliers, supplier,
+      threshold: R, orderQty: cfg.order_qty, suppliers, supplier,
       products: items.rows, total: total.rows[0].n, counts: counts.rows[0],
       orders: orders.rows, group_url: groupUrl(),
     });

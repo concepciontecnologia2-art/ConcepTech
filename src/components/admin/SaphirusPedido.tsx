@@ -6,6 +6,7 @@
 // WhatsApp al GRUPO del negocio. El borrador queda guardado en esta compu.
 // El proveedor es el que tenga "Saphirus" en el nombre (se carga en Proveedores).
 // ═══════════════════════════════════════════════════════════════════
+import { useConfig } from "@/components/admin/useConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { api, fmtDateTime } from "@/components/admin/pos";
@@ -41,6 +42,7 @@ const WaIcon = () => (
 );
 
 export default function SaphirusPedido() {
+  const orderQty = useConfig().config.order_qty;   // Configuración → Stock y pedidos (Textil/Aerosol/Varilla: 12)
   const [data, setData] = useState<Data | null>(null);
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [err, setErr] = useState("");
@@ -110,7 +112,7 @@ export default function SaphirusPedido() {
       if (!alive) return;
       update((d) => {
         const qty = { ...d.qty }, meta = { ...(d.meta || {}) };
-        for (const p of r.items) if (!(p.id in qty)) { qty[p.id] = saphirusSuggested(p.name); meta[p.id] = metaOf(p); }
+        for (const p of r.items) if (!(p.id in qty)) { qty[p.id] = saphirusSuggested(p.name, orderQty); meta[p.id] = metaOf(p); }
         return { ...d, qty, meta, filled: true };
       });
     }).catch(() => {});
@@ -187,7 +189,7 @@ export default function SaphirusPedido() {
       const r: { items: Lite[] } = await api(`/api/saphirus?${supQ}lite=low`);
       update((d) => {
         const qty = { ...d.qty }, meta = { ...(d.meta || {}) };
-        for (const p of r.items) if (!qty[p.id]) { qty[p.id] = saphirusSuggested(p.name); meta[p.id] = metaOf(p); }
+        for (const p of r.items) if (!qty[p.id]) { qty[p.id] = saphirusSuggested(p.name, orderQty); meta[p.id] = metaOf(p); }
         return { ...d, qty, meta };
       });
     } catch (e: any) { setErr(e.message); }
