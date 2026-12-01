@@ -31,6 +31,7 @@ type Dash = {
     today_count: number; today_total: number; today_discount: number;
     yesterday_count: number; yesterday_total: number;
     cash: number; transfer: number; units: number;
+    cost?: number; units_without_cost?: number; expense?: number; net?: number;   // ganancia neta del día
   };
   hourly: { hour: number; total: number; count: number }[];
   week: { day: string; total: number; count: number }[];
@@ -232,6 +233,21 @@ export default function CajaResumen({ refreshKey = 0 }: { refreshKey?: number })
               <div><b>{fmt(Math.round(avg))}</b><span>Ticket promedio</span></div>
               <div><b>{t.units || 0}</b><span>Unidades</span></div>
             </div>
+            {/* GANANCIA NETA DEL DÍA = vendido − costo de la mercadería − gastos y retiros (igual que Contabilidad) */}
+            {t.net !== undefined && (
+              <div className="lc-net">
+                <div className="lc-net-top">
+                  <span>Ganancia neta del día</span>
+                  <b className={(t.net ?? 0) < 0 ? "neg" : ""}>{(t.net ?? 0) < 0 ? "− " : ""}{fmt(Math.abs(Math.round(t.net ?? 0)))}</b>
+                </div>
+                <div className="lc-net-det">
+                  Vendido {fmt(t.today_total)} − costo {fmt(Math.round(t.cost || 0))} − gastos y retiros {fmt(Math.round(t.expense || 0))}
+                </div>
+                {(t.units_without_cost || 0) > 0 && (
+                  <div className="lc-net-warn">⚠ {t.units_without_cost} {t.units_without_cost === 1 ? "unidad vendida no tiene" : "unidades vendidas no tienen"} precio de costo: la ganancia real es menor. Cargá el costo en Artículos.</div>
+                )}
+              </div>
+            )}
           </div>
           <HourChart data={data.hourly} />
         </div>
@@ -447,6 +463,13 @@ const CSS = `
   .lc-hero-stats > div{flex:1;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:8px 12px;min-width:0}
   .lc-hero-stats b{display:block;font-size:16px;font-weight:800;white-space:nowrap}
   .lc-hero-stats span{font-size:11px;color:rgba(255,255,255,.72)}
+  .lc-net{margin-top:12px;background:rgba(16,185,129,.22);border:1px solid rgba(110,231,183,.5);border-radius:12px;padding:10px 12px}
+  .lc-net-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .lc-net-top span{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:rgba(255,255,255,.9)}
+  .lc-net-top b{font-size:24px;font-weight:800;white-space:nowrap}
+  .lc-net-top b.neg{color:#fecaca}
+  .lc-net-det{font-size:11.5px;color:rgba(255,255,255,.78);margin-top:2px}
+  .lc-net-warn{font-size:11.5px;color:#fde68a;margin-top:6px;line-height:1.35}
   .lc-hours{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px 14px 6px;align-self:end}
   .lc-hours-head{display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:rgba(255,255,255,.85);margin-bottom:8px}
   .lc-hours-peak{font-size:11px;background:rgba(255,255,255,.16);padding:1px 8px;border-radius:999px}

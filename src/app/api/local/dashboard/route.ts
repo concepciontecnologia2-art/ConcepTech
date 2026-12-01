@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const LOW = (await getConfig()).stock_low_max;   // Configuración → Stock y pedidos
     const openId = await getOpenSessionId(pool);
 
-    const [caja, today, pay, hourly, week, top, low, recent, web] = await Promise.all([
+    const [caja, today, pay, hourly, week, top, low, recent, web, profit] = await Promise.all([
       openId ? getSessionSummary(pool, openId) : Promise.resolve(null),
 
       // Hoy y ayer
@@ -111,11 +111,31 @@ export async function GET(req: NextRequest) {
            (SELECT COUNT(*)::int FROM orders WHERE status = 'pending') AS pending_web,
            (SELECT COUNT(*)::int FROM products WHERE available = TRUE AND stock_quantity = 0) AS out_of_stock`
       ),
+
+      // GANANCIA NETA DE HOY (igual que Contabilidad): vendido − costo de la mercadería − gastos y retiros.
+      // Costo: el que tenía el artículo al venderse (o el actual si la venta es vieja).
+      pool.query(
+        `SELECT
+           COALESCE((SELECT SUM(si.quantity * COALESCE(si.unit_cost, p.cost_price))
+                     FROM sale_items si JOIN sales s ON s.id = si.sale_id LEFT JOIN products p ON p.id = si.product_id
+                     WHERE s.status = 'completed' AND (s.created_at AT TIME ZONE $1)::date = (NOW() AT TIME ZONE $1)::date), 0)::float AS cost,
+           COALESCE((SELECT SUM(si.quantity)
+                     FROM sale_items si JOIN sales s ON s.id = si.sale_id LEFT JOIN products p ON p.id = si.product_id
+                     WHERE s.status = 'completed' AND COALESCE(si.unit_cost, p.cost_price) IS NULL
+                       AND (s.created_at AT TIME ZONE $1)::date = (NOW() AT TIME ZONE $1)::date), 0)::int AS units_without_cost,
+           COALESCE((SELECT SUM(amount) FROM cash_movements
+                     WHERE type = 'expense' AND (created_at AT TIME ZONE $1)::date = (NOW() AT TIME ZONE $1)::date), 0)::float AS expense`,
+        [TZ]
+      ),
     ]);
 
     return NextResponse.json({
       caja,
-      today: { ...today.rows[0], ...pay.rows[0] },
+      today: {
+        ...today.rows[0], ...pay.rows[0],
+        cost: profit.rows[0].cost, units_without_cost: profit.rows[0].units_without_cost, expense: profit.rows[0].expense,
+        net: today.rows[0].today_total - profit.rows[0].cost - profit.rows[0].expense,
+      },
       hourly: hourly.rows,
       week: week.rows,
       top: top.rows,
