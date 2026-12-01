@@ -51,6 +51,29 @@ export type Product = {
 };
 const QUICK_STOCK = 9999;
 
+// ─── Cantidad en el carrito ─────────────────────────────────────────
+// Se puede borrar el número para escribir otro (antes volvía a 1 al instante).
+// Al tocarlo se selecciona, así se escribe encima. Si queda vacío, vuelve a la cantidad anterior.
+// Enter vuelve al buscador.
+function QtyInput({ value, max, onChange, onDone }: { value: number; max: number; onChange: (n: number) => void; onDone: () => void }) {
+  const [txt, setTxt] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!editing) setTxt(String(value)); }, [value, editing]);
+  return (
+    <input value={editing ? txt : String(value)} inputMode="numeric" aria-label="Cantidad"
+      title={`Máximo ${max} (stock)`}
+      onFocus={(e) => { setEditing(true); setTxt(String(value)); e.currentTarget.select(); }}
+      onChange={(e) => {
+        const t = e.target.value.replace(/\D/g, "").slice(0, 5);
+        setTxt(t);
+        const n = parseInt(t, 10);
+        if (n > 0) onChange(n);           // se actualiza el total mientras se escribe (sin pasar del stock)
+      }}
+      onBlur={() => { setEditing(false); }}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); onDone(); } }} />
+  );
+}
+
 // ─── Artículo rápido (F10, como el programa anterior) ───────────────
 // Para vender algo que no está cargado: nombre, precio y cantidad. No descuenta stock.
 function QuickItem({ onAdd, onClose }: { onAdd: (name: string, price: number, qty: number) => void; onClose: () => void }) {
@@ -839,7 +862,8 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
                   </span>
                   <span className="cart-qty">
                     <button onClick={() => setQty(l.product.id, l.quantity - 1)} disabled={l.quantity <= 1} aria-label="Menos">−</button>
-                    <input value={l.quantity} onChange={(e) => setQty(l.product.id, parseInt(e.target.value))} inputMode="numeric" aria-label="Cantidad" />
+                    <QtyInput value={l.quantity} max={l.product.stock_quantity} onChange={(n) => setQty(l.product.id, n)}
+                              onDone={() => searchRef.current?.focus()} />
                     <button onClick={() => setQty(l.product.id, l.quantity + 1)} disabled={l.quantity >= l.product.stock_quantity} aria-label="Más">+</button>
                   </span>
                   <span className="r cart-unit">{fmt(unitPrice(l.product))}</span>

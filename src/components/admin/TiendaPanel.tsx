@@ -82,7 +82,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
   const [loadingImages, setLoadingImages] = useState(false);
   const [importing, setImporting]   = useState(false);
   const [suppliersList, setSuppliersList] = useState<any[]>([]);
-  const PAGE = tab==="sinfoto" ? 12 : 10;   // de a cuántos se muestran
+  const PAGE = tab==="sinfoto" ? 12 : 50;   // de a cuántos se muestran (artículos: de a 50, como la consulta)
 
   useEffect(()=>{ if(tab==="products") fetch("/api/crm/suppliers",{credentials:"include"}).then(r=>r.ok?r.json():[]).then(d=>Array.isArray(d)&&setSuppliersList(d)).catch(()=>{}); },[tab]);
 
@@ -890,6 +890,15 @@ ${lines}
             <div className="tp-sfgrid">
               {shownProds.map((p:any)=>{ const t = stockTag(qtyOf(p), lowMax); return (
                 <label key={p.id} className="tp-sf">
+                  {/* Eliminar el artículo (pide confirmación; no abre el selector de fotos) */}
+                  <button type="button" className="tp-sf-del" title={`Eliminar ${p.name}`} aria-label={`Eliminar ${p.name}`}
+                    onClick={async e=>{ e.preventDefault(); e.stopPropagation();
+                      if (await deleteProduct(p.id)) {
+                        setProdCounts((c:any)=>({ ...c, [sfSaph?"sinfotosaph":"sinfoto"]: Math.max(0,(c[sfSaph?"sinfotosaph":"sinfoto"]||1)-1) }));
+                        window.dispatchEvent(new Event("admin:refresh-badges"));
+                      } }}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
+                  </button>
                   <span className="tp-sf-drop">
                     {uploadingId===p.id ? "Subiendo…" : <>
                       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -1097,7 +1106,12 @@ const CSS = `
 .tp-chip.on em{color:#cffafe}
 
 /* Lista de artículos */
-.tp-prow{display:grid;grid-template-columns:44px minmax(0,1fr) 110px 110px 104px 76px 82px;align-items:center;gap:12px;padding:8px 14px;border-top:1px solid #f1f3f5}
+.tp-prow{display:grid;grid-template-columns:34px minmax(0,1fr) 110px 110px 104px 76px 82px;align-items:center;gap:10px;padding:4px 14px;border-top:1px solid #f1f3f5}
+/* Lista compacta (pedido del cliente: que entren más artículos a la vista) */
+.tp-prow .tp-pthumb .tp-img,.tp-prow .tp-pthumb .tp-noimg{width:34px!important;height:34px!important;border-radius:7px}
+.tp-prow .tp-pthumb .tp-noimg svg{width:14px;height:14px}
+.tp-prow .tp-btn{padding:3px 10px;font-size:12.5px;min-height:0}
+.tp-prow .tp-stock input{height:26px;padding:0 6px}
 .tp-prow:hover{background:#fafbfc}
 .tp-prow.off .tp-pname b{color:#9ca3af}
 .tp-phead{border-top:none;background:#f9fafb;font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;padding:9px 14px}
@@ -1107,14 +1121,14 @@ const CSS = `
 .tp-img{border-radius:9px;object-fit:cover;background:#f3f4f6;display:block}
 .tp-noimg{display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:#f3f4f6;color:#9ca3af;border:1px dashed #d1d5db}
 .tp-pname{all:unset;cursor:pointer;min-width:0;display:flex;flex-direction:column;gap:2px}
-.tp-pname b{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:break-word}
-.tp-pname small{font-size:11.5px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tp-pname b{font-size:13px;font-weight:600;line-height:1.25;overflow-wrap:break-word}
+.tp-pname small{font-size:11px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tp-pname:hover b{color:#0e7490;text-decoration:underline}
 .tp-price{font-size:14px;font-weight:700;color:#0e7490;font-variant-numeric:tabular-nums}
 .tp-price.wh{color:#1d4ed8;font-weight:600}
 .tp-price .m{display:none}
 .tp-stock{display:inline-flex;align-items:center;justify-content:center;gap:6px}
-.tp-stock input{width:64px;padding:6px 8px;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;text-align:center;font-family:inherit;outline:none;color:#1a1a1a;font-weight:600}
+.tp-stock input{width:64px;padding:3px 8px;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;text-align:center;font-family:inherit;outline:none;color:#1a1a1a;font-weight:600}
 .tp-stock input:focus{border-color:#67e8f9;box-shadow:0 0 0 3px rgba(8,145,178,.12)}
 .tp-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 .tp-toggle{width:38px;height:22px;border-radius:999px;border:none;background:#d1d5db;position:relative;cursor:pointer;transition:background .2s;padding:0}
@@ -1176,7 +1190,9 @@ const CSS = `
 
 /* Sin foto */
 .tp-sfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
-.tp-sf{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tp-sf{position:relative;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tp-sf-del{position:absolute;top:16px;right:16px;z-index:1;width:32px;height:32px;border-radius:9px;border:1px solid #fecaca;background:#fff;color:#dc2626;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.tp-sf-del:hover{background:#fef2f2;border-color:#f87171}
 .tp-sf:hover{border-color:#67e8f9;box-shadow:0 4px 14px rgba(8,145,178,.1)}
 .tp-sf-drop{aspect-ratio:4/3;border:2px dashed #d1d5db;border-radius:10px;background:#f9fafb;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#6b7280;font-size:12.5px;font-weight:600}
 .tp-sf:hover .tp-sf-drop{border-color:#22d3ee;color:#0e7490;background:#ecfeff}
@@ -1253,8 +1269,8 @@ const CSS = `
   .tp-actions .tp-btn.primary{flex-basis:100%}
   .tp-select{min-width:0;flex:1 1 100%}
   .tp-phead,.tp-ohead{display:none}
-  .tp-prow{grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"img name name" "img ret wh" "stk stk web";gap:6px 10px;padding:12px}
-  .tp-pthumb{grid-area:img}.tp-pthumb .tp-img,.tp-pthumb .tp-noimg{width:52px!important;height:52px!important}
+  .tp-prow{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"img name name" "img ret wh" "stk stk web";gap:3px 10px;padding:7px 12px}
+  .tp-pthumb{grid-area:img}.tp-prow .tp-pthumb .tp-img,.tp-prow .tp-pthumb .tp-noimg{width:40px!important;height:40px!important}
   .tp-pname{grid-area:name}
   .tp-pname b{white-space:normal}
   .tp-price{grid-area:ret;text-align:left;font-size:14px}

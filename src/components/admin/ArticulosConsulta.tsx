@@ -23,15 +23,15 @@ const CSS = `
   .ac-in:focus{border-color:#00B4D8;box-shadow:0 0 0 3px rgba(0,180,216,.12)}
   .ac-sel{padding:10px 12px;border:1px solid #e5e7eb;border-radius:9px;font-size:14px;font-family:inherit;background:#fff}
   .ac-list{background:#fff;border:1px solid #e5e7eb;border-radius:13px;overflow:hidden}
-  .ac-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid #f3f4f6}
+  .ac-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 14px;border-bottom:1px solid #f3f4f6}   /* compacta: entran más */
   .ac-row:last-child{border-bottom:none}
-  .ac-img{width:44px;height:44px;border-radius:9px;object-fit:cover;background:#f3f4f6}
-  .ac-name{font-size:14px;font-weight:600;line-height:1.3;overflow-wrap:break-word}   /* nombre completo, en varias líneas si hace falta */
-  .ac-sub{font-size:12px;color:#888;margin-top:2px}
+  .ac-img{width:36px;height:36px;border-radius:8px;object-fit:cover;background:#f3f4f6}
+  .ac-name{font-size:13.5px;font-weight:600;line-height:1.25;overflow-wrap:break-word}   /* nombre completo, en varias líneas si hace falta */
+  .ac-sub{font-size:11.5px;color:#888;margin-top:1px}
   .ac-right{text-align:right}
-  .ac-price{font-size:16px;font-weight:800;color:#0891b2;white-space:nowrap}
+  .ac-price{font-size:15px;font-weight:800;color:#0891b2;white-space:nowrap}
   .ac-wh{font-size:11px;color:#7c3aed;font-weight:600;white-space:nowrap}
-  .ac-stock{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px}
+  .ac-stock{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;margin-left:6px}
   .ac-empty{padding:30px;text-align:center;color:#999;font-size:13px}
 `;
 
