@@ -889,7 +889,9 @@ ${lines}
             {!searching&&prodTotal===0&&<p className="tp-empty">{qDeb ? "No hay artículos sin foto con esa búsqueda." : sfSaph ? "Todos los Saphirus tienen foto. 🎉" : "Todos los artículos tienen foto. 🎉"}</p>}
             <div className="tp-sfgrid">
               {shownProds.map((p:any)=>{ const t = stockTag(qtyOf(p), lowMax); return (
-                <label key={p.id} className="tp-sf">
+                <div key={p.id} className="tp-sf-wrap">
+                  {/* El tacho va AFUERA de la tarjeta-etiqueta: si estaba adentro, tocar "Subir foto"
+                      activaba el tacho (una etiqueta activa el primer botón que tiene adentro) */}
                   {/* Eliminar el artículo (pide confirmación; no abre el selector de fotos) */}
                   <button type="button" className="tp-sf-del" title={`Eliminar ${p.name}`} aria-label={`Eliminar ${p.name}`}
                     onClick={async e=>{ e.preventDefault(); e.stopPropagation();
@@ -899,16 +901,18 @@ ${lines}
                       } }}>
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
                   </button>
-                  <span className="tp-sf-drop">
-                    {uploadingId===p.id ? "Subiendo…" : <>
-                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                      Subir foto</>}
-                  </span>
-                  <b>{p.name}</b>
-                  <span className="tp-sf-meta">{p.category_name} <Pill c={t.color} bg={t.bg}>{qtyOf(p)} u.</Pill></span>
-                  <input type="file" accept="image/*" style={{display:"none"}} disabled={uploadingId===p.id}
-                    onChange={e=>{ const f=e.target.files?.[0]; e.target.value=""; if(f) setMainPhoto(p.id,f); }}/>
-                </label>
+                  <label className="tp-sf">
+                    <span className="tp-sf-drop">
+                      {uploadingId===p.id ? "Subiendo…" : <>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        Subir foto</>}
+                    </span>
+                    <b>{p.name}</b>
+                    <span className="tp-sf-meta">{p.category_name} <Pill c={t.color} bg={t.bg}>{qtyOf(p)} u.</Pill></span>
+                    <input type="file" accept="image/*" style={{display:"none"}} disabled={uploadingId===p.id}
+                      onChange={e=>{ const f=e.target.files?.[0]; e.target.value=""; if(f) setMainPhoto(p.id,f); }}/>
+                  </label>
+                </div>
               );})}
             </div>
             <ListFooter shown={products.length} total={prodTotal} loading={prodLoading} more={hasMoreProds} step={PAGE} onMore={()=>fetchList(products.length)} />
@@ -1190,7 +1194,9 @@ const CSS = `
 
 /* Sin foto */
 .tp-sfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
-.tp-sf{position:relative;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.tp-sf-wrap{position:relative;display:flex}
+.tp-sf-wrap>.tp-sf{flex:1;min-width:0}
+.tp-sf{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:border-color .15s,box-shadow .15s}
 .tp-sf-del{position:absolute;top:16px;right:16px;z-index:1;width:32px;height:32px;border-radius:9px;border:1px solid #fecaca;background:#fff;color:#dc2626;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .tp-sf-del:hover{background:#fef2f2;border-color:#f87171}
 .tp-sf:hover{border-color:#67e8f9;box-shadow:0 4px 14px rgba(8,145,178,.1)}
