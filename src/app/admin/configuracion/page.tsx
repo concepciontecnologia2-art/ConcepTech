@@ -59,12 +59,12 @@ export default function ConfiguracionPage() {
   const printTest = () => {
     if (dirty) { setMsg({ ok: false, text: "Guardá los cambios antes de imprimir la prueba, así sale con lo nuevo." }); return; }
     const touch = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (touch) { window.open("/ticket/prueba", "_blank"); return; }
+    if (touch) { window.open(`/ticket/prueba?formato=${config.print_format}`, "_blank"); return; }
     document.getElementById("ticket-frame")?.remove();
     const fr = document.createElement("iframe");
     fr.id = "ticket-frame"; fr.title = "Ticket de prueba";
     fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-    fr.src = "/ticket/prueba?imprimir=1";
+    fr.src = `/ticket/prueba?imprimir=1&formato=${config.print_format}`;
     document.body.appendChild(fr);
   };
 
@@ -112,7 +112,7 @@ export default function ConfiguracionPage() {
                        options={[[1, "1"], [2, "2"], [3, "3"]]} />
                 </Field>
                 <div className="cf-test">
-                  <button className="cf-btn" onClick={printTest}>🖨 Imprimir ticket de prueba</button>
+                  <button className="cf-btn" onClick={printTest}>🖨 Imprimir {f.print_format === "a4" ? "hoja" : "ticket"} de prueba</button>
                   <span className="cf-hint">Sirve para ver si sale completo y derecho. Si sale cortado a los costados, probá 58 mm.</span>
                 </div>
               </div>
@@ -142,8 +142,14 @@ export default function ConfiguracionPage() {
               </div>
 
               <div className="cf-preview">
-                <div className="cf-hint" style={{ marginBottom: 6 }}>Vista previa</div>
-                <TicketPreview f={f} />
+                <div className="cf-hint" style={{ marginBottom: 6 }}>Vista previa · {f.print_format === "a4" ? "hoja A4" : `ticket ${f.ticket_width_mm} mm`}</div>
+                {f.print_format === "a4" ? <A4Preview f={f} /> : <TicketPreview f={f} />}
+                <div style={{ textAlign: "center", marginTop: 10 }}>
+                  <button className="cf-btn" onClick={() => {
+                    if (dirty) { setMsg({ ok: false, text: "Guardá los cambios para verlo en grande con lo nuevo." }); return; }
+                    window.open(`/ticket/prueba?formato=${f.print_format}`, "_blank");
+                  }}>🔍 Ver en grande</button>
+                </div>
               </div>
             </div>
           )}
@@ -270,6 +276,60 @@ function Num({ value, min, max, suffix, onChange }: { value: number; min: number
       <input inputMode="numeric" value={txt} onChange={(e) => { const t = e.target.value.replace(/\D/g, ""); setTxt(t); if (t) commit(t); }} onBlur={(e) => commit(e.target.value)} />
       <button type="button" onClick={() => onChange(Math.min(max, value + 1))} aria-label="Más">+</button>
       <span>{suffix}</span>
+    </div>
+  );
+}
+
+// Vista previa de la hoja A4 (achicada; la hoja real se ve en "Imprimir ticket de prueba")
+function A4Preview({ f }: { f: Config }) {
+  const W = 794, scale = 0.36;   // 210 mm ≈ 794 px
+  const cell = { border: "1px solid #000" } as const;
+  return (
+    <div style={{ width: W * scale, height: 1123 * scale, overflow: "hidden", margin: "0 auto", background: "#fff", boxShadow: "0 6px 20px rgba(15,58,107,.15)", borderRadius: 2 }}>
+      <div style={{ width: W, transform: `scale(${scale})`, transformOrigin: "top left", padding: 45, fontFamily: "Arial, Helvetica, sans-serif", fontSize: 14, color: "#000", lineHeight: 1.35 }}>
+        {f.ticket_copies > 1 && <div style={{ ...cell, borderBottom: 0, textAlign: "center", fontWeight: 700, letterSpacing: ".1em", padding: 3 }}>ORIGINAL</div>}
+        <div style={{ ...cell, display: "grid", gridTemplateColumns: "1fr 84px 1fr" }}>
+          <div style={{ padding: "12px 14px" }}>
+            <div style={{ fontSize: 20, fontWeight: 800, textTransform: "uppercase", marginBottom: 8 }}>{f.business_name}</div>
+            {f.ticket_address && <div><b>Domicilio comercial:</b> {f.ticket_address}</div>}
+            {f.ticket_phone && <div><b>Teléfono:</b> {f.ticket_phone}</div>}
+            {f.ticket_iva && <div><b>Condición frente al IVA:</b> {f.ticket_iva}</div>}
+          </div>
+          <div style={{ borderLeft: "1px solid #000", borderRight: "1px solid #000", textAlign: "center", paddingTop: 8 }}>
+            <div style={{ fontSize: 40, fontWeight: 800, border: "2px solid #000", width: 52, margin: "0 auto 4px", lineHeight: 1.15 }}>X</div>
+            <div style={{ fontSize: 9, fontWeight: 700 }}>NO VÁLIDO<br />COMO FACTURA</div>
+          </div>
+          <div style={{ padding: "12px 14px" }}>
+            <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 8 }}>COMPROBANTE DE VENTA</div>
+            <div><b>Punto de venta:</b> 0001 &nbsp; <b>Comp. N°:</b> 00000123</div>
+            <div><b>Fecha de emisión:</b> 30/11/2026 12:00</div>
+            {f.ticket_cuit && <div><b>CUIT:</b> {f.ticket_cuit}</div>}
+            {f.ticket_iibb && <div><b>Ingresos Brutos:</b> {f.ticket_iibb}</div>}
+            {f.ticket_inicio && <div><b>Inicio de actividades:</b> {f.ticket_inicio}</div>}
+          </div>
+        </div>
+        <div style={{ ...cell, borderTop: 0, padding: "10px 14px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 20px" }}>
+          <div><b>Apellido y nombre:</b> Consumidor final</div><div><b>CUIT / DNI:</b> —</div>
+          <div><b>Condición frente al IVA:</b> Consumidor final</div><div><b>Condición de venta:</b> Efectivo</div>
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 12 }}>
+          <thead><tr>{["Código", "Producto / Servicio", "Cant.", "Precio unit.", "Subtotal"].map((h, i) => (
+            <th key={h} style={{ background: "#e5e7eb", border: "1px solid #000", padding: "5px 8px", textAlign: i >= 2 ? "right" : "left", fontSize: 13 }}>{h}</th>))}</tr></thead>
+          <tbody>
+            {[["CR20", "Cargador rápido 20W USB-C", 1, "$ 9.000", "$ 9.000"], ["FS54", "Funda silicona Samsung A54", 2, "$ 3.500", "$ 7.000"]].map((r) => (
+              <tr key={String(r[0])}>{r.map((c, i) => <td key={i} style={{ borderBottom: "1px solid #bbb", padding: "5px 8px", textAlign: i >= 2 ? "right" : "left" }}>{c}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 260px", gap: 20, marginTop: 14 }}>
+          <div style={{ fontSize: 13, whiteSpace: "pre-line" }}>{f.ticket_footer}</div>
+          <div style={{ ...cell, padding: "8px 14px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between" }}><span>Subtotal:</span><b>$ 16.000</b></div>
+            <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #000", marginTop: 4, paddingTop: 6, fontSize: 18 }}><span>Importe total:</span><b>$ 16.000</b></div>
+          </div>
+        </div>
+        <div style={{ marginTop: 22, textAlign: "center", fontWeight: 800, borderTop: "1px solid #000", paddingTop: 8 }}>DOCUMENTO NO VÁLIDO COMO FACTURA</div>
+      </div>
     </div>
   );
 }

@@ -364,6 +364,6 @@ const A4_CSS = `
   .a4-bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-family: system-ui, sans-serif; z-index: 2; }
   .a4-bar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #1c5799; background: #1c5799; color: #fff !important; font-weight: 700; cursor: pointer; font-size: 14px; }
   .a4-bar button.ghost { background: #fff; color: #444 !important; border-color: #e5e7eb; }
-  @media screen { body { background: #e5e7eb !important; } .a4 { background: #fff; padding: 12mm; width: 210mm; box-sizing: border-box; margin: 16px auto; box-shadow: 0 4px 16px rgba(0,0,0,.12); } }
+  @media screen { html, body { background: #e5e7eb !important; min-height: 100%; } .a4 { background: #fff; padding: 12mm; width: 210mm; min-height: 297mm; box-sizing: border-box; margin: 16px auto; box-shadow: 0 4px 16px rgba(0,0,0,.12); } }
   @media print { .a4-bar { display: none !important; } }
 `;
