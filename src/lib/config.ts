@@ -112,3 +112,8 @@ export function configFromRows(rows: { key: string; value: string | null }[]): C
   }
   return c;
 }
+
+/** Categorías numeradas como en el programa anterior: "1 · Modulos", "2 · Tapas Traseras"…
+ *  El número es el orden de la categoría (el mismo de la tienda). Escribiendo el número con
+ *  el teclado en la lista desplegable, se elige esa categoría. */
+export const catLabel = (index: number, name: string) => `${index + 1} · ${name}`;

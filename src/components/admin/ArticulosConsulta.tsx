@@ -3,6 +3,7 @@
 // ARTÍCULOS — vista de consulta para vendedores (sin modificar nada)
 // Buscar precio y stock rápido. Modificar artículos es solo del admin.
 // ═══════════════════════════════════════════════════════════════════
+import { catLabel } from "@/lib/config";
 import { useConfig } from "@/components/admin/useConfig";
 import { useState, useEffect, useCallback, useRef } from "react";
 
@@ -25,7 +26,7 @@ const CSS = `
   .ac-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid #f3f4f6}
   .ac-row:last-child{border-bottom:none}
   .ac-img{width:44px;height:44px;border-radius:9px;object-fit:cover;background:#f3f4f6}
-  .ac-name{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ac-name{font-size:14px;font-weight:600;line-height:1.3;overflow-wrap:break-word}   /* nombre completo, en varias líneas si hace falta */
   .ac-sub{font-size:12px;color:#888;margin-top:2px}
   .ac-right{text-align:right}
   .ac-price{font-size:16px;font-weight:800;color:#0891b2;white-space:nowrap}
@@ -54,7 +55,7 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
 
   useEffect(() => {
     fetch("/api/categories").then((r) => r.json())
-      .then((d) => Array.isArray(d) && setCats(d.map((c: { name: string }) => c.name).sort()))
+      .then((d) => Array.isArray(d) && setCats(d.map((c: { name: string }) => c.name)))   // orden de la tienda: así coinciden los números
       .catch(() => {});
   }, []);
   useEffect(() => { const t = setTimeout(() => setQDeb(q.trim()), 350); return () => clearTimeout(t); }, [q]);
@@ -104,7 +105,7 @@ export default function ArticulosConsulta({ onEdit }: { onEdit?: () => void }) {
         <input ref={ref} className="ac-in" value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Buscar por nombre, código o número…" />
         <select className="ac-sel" value={cat} onChange={(e) => setCat(e.target.value)}>
           <option value="">Todas las categorías</option>
-          {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+          {cats.map((c, i) => <option key={c} value={c}>{catLabel(i, c)}</option>)}
         </select>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#444", cursor: "pointer" }}>
           <input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} style={{ accentColor: "#00B4D8" }} />

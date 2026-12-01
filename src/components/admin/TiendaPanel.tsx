@@ -1,5 +1,6 @@
 "use client";
 // TIENDA PANEL — Artículos (lista + editar/agregar), Sin foto, Pedidos web y Resumen de la tienda.
+import { catLabel } from "@/lib/config";
 import { useConfig } from "@/components/admin/useConfig";
 import { openWa } from "@/lib/whatsapp";
 import { Slot } from "@/components/Slot";
@@ -971,7 +972,7 @@ ${lines}
                     <label className="tp-f m-full">Categoría *
                       <select value={form.category_id} onChange={e=>setF({category_id:e.target.value})}>
                         <option value="">Elegir…</option>
-                        {categories.map((c:any)=><option key={c.id} value={c.id}>{c.name}</option>)}
+                        {categories.map((c:any,i:number)=><option key={c.id} value={c.id}>{catLabel(i,c.name)}</option>)}
                       </select>
                     </label>
                     <label className="tp-f m-full">Proveedor
@@ -1106,7 +1107,7 @@ const CSS = `
 .tp-img{border-radius:9px;object-fit:cover;background:#f3f4f6;display:block}
 .tp-noimg{display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:#f3f4f6;color:#9ca3af;border:1px dashed #d1d5db}
 .tp-pname{all:unset;cursor:pointer;min-width:0;display:flex;flex-direction:column;gap:2px}
-.tp-pname b{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tp-pname b{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:break-word}
 .tp-pname small{font-size:11.5px;color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tp-pname:hover b{color:#0e7490;text-decoration:underline}
 .tp-price{font-size:14px;font-weight:700;color:#0e7490;font-variant-numeric:tabular-nums}
@@ -1370,7 +1371,7 @@ function PriceAdjuster({ categories, onAdjust }: { categories:any[]; onAdjust:(t
           <select value={catId} onChange={e=>setCatId(e.target.value)}
             style={{padding:"8px 10px",background:"#ffffff",border:"1px solid #e5e7eb",borderRadius:7,color:"#1a1a1a",fontSize:13,outline:"none",fontFamily:"inherit",minWidth:200}}>
             <option value="all">Todas las categorías</option>
-            {categories.map((c:any)=><option key={c.id} value={c.id}>{c.name}</option>)}
+            {categories.map((c:any,i:number)=><option key={c.id} value={c.id}>{catLabel(i,c.name)}</option>)}
           </select>
         ) : mode==="supplier" ? (
           <select value={supId} onChange={e=>setSupId(e.target.value)}

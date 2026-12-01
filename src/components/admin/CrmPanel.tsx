@@ -1,4 +1,5 @@
 "use client";
+import { catLabel } from "@/lib/config";
 import { waHref, waTarget, type WaMode } from "@/lib/whatsapp";
 import { useConfig } from "@/components/admin/useConfig";
 import { metodoLabel } from "@/lib/metodos";
@@ -529,7 +530,7 @@ function AddProducts({ supplier, onDone, onClose }: { supplier: Supplier; onDone
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ ...inp, width: "auto", flex: "1 1 180px", padding: "8px 10px" }}>
             <option value="">Todas las categorías</option>
-            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {cats.map((c, i) => <option key={c.id} value={c.id}>{catLabel(i, c.name)}</option>)}
           </select>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#444", cursor: "pointer" }}>
             <input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />

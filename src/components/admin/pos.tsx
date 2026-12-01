@@ -698,6 +698,22 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
       if (document.querySelector(".mo")) return; // hay una ventana abierta
       if (e.key === "F2" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); askCharge(true); }
       if (e.key === "F10") { e.preventDefault(); setQuickOpen(true); }
+      // Teclado numérico: + y − suben o bajan la cantidad del último producto agregado
+      // (si se está escribiendo en otro campo, como descuento o cantidad, no hace nada)
+      if ((e.code === "NumpadAdd" || e.code === "NumpadSubtract") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const t = e.target as HTMLElement | null;
+        if (t && t !== searchRef.current && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        if (!cart.length) return;
+        e.preventDefault();
+        const line = cart.find((l) => l.product.id === lastAdded) ?? cart[cart.length - 1];
+        const next = line.quantity + (e.code === "NumpadAdd" ? 1 : -1);
+        if (e.code === "NumpadAdd" && next > line.product.stock_quantity) {
+          setMsg({ ok: false, text: `No hay más stock de ${line.product.name} (quedan ${line.product.stock_quantity})` });
+          return;
+        }
+        setQty(line.product.id, next);
+        setLastAdded(line.product.id);
+      }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);

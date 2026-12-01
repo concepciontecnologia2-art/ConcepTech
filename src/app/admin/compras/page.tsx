@@ -7,6 +7,7 @@
 // 4) Al confirmar: suma stock, actualiza costos (y precios con % si se elige)
 // También se puede cargar a mano, sin foto.
 // ═══════════════════════════════════════════════════════════════════
+import { catLabel } from "@/lib/config";
 import { Slot } from "@/components/Slot";
 import { isSheet, sheetLines, SHEET_ACCEPT } from "@/lib/planilla";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -161,7 +162,7 @@ function ProductPicker({ line, categories, onPick, onCreate, onCreateChange }: {
         <select className="cp-in" value={line.create.category_id} onChange={(e) => onCreateChange({ ...line.create!, category_id: e.target.value, ai: false })}
           style={!line.create.category_id ? { borderColor: "#fca5a5" } : undefined}>
           <option value="">Categoría…</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {categories.map((c, i) => <option key={c.id} value={c.id}>{catLabel(i, c.name)}</option>)}
         </select>
         <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <span className="cp-chip" style={{ background: "rgba(16,185,129,.12)", color: "#047857", marginTop: 0 }}>ARTÍCULO NUEVO</span>
@@ -540,7 +541,7 @@ export default function ComprasPage() {
                 <select className="cp-in" style={{ maxWidth: 260, borderColor: "#fca5a5" }} value=""
                   onChange={(e) => { const v = e.target.value; if (v) setLines((ls) => ls.map((l) => (l.create && !l.create.category_id ? { ...l, create: { ...l.create, category_id: v } } : l))); }}>
                   <option value="">Categoría para los {newNoCat} sin categoría…</option>
-                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {categories.map((c, i) => <option key={c.id} value={c.id}>{catLabel(i, c.name)}</option>)}
                 </select>
               )}
             </div>

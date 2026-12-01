@@ -89,6 +89,7 @@ function Ventas() {
           <div><kbd>F2</kbd> cobrar</div>
           <div><kbd>Esc</kbd> limpiar búsqueda</div>
           <div><kbd>F10</kbd> artículo rápido</div>
+          <div><kbd>+</kbd> <kbd>−</kbd> cantidad (teclado numérico)</div>
         </div>
 
         {/* Últimas 5 ventas, al lado del carrito (solo en la compu) */}
