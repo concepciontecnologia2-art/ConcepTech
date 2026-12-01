@@ -6,6 +6,8 @@
 // /ticket/123            → se ve en pantalla con botón Imprimir
 // /ticket/123?imprimir=1 → se imprime solo (lo usa Ventas desde un marco oculto)
 // /ticket/123?k=CLAVE    → link PÚBLICO que se le manda al cliente por WhatsApp
+// ?formato=a4 / ?formato=ticket → hoja A4 estilo factura (NO oficial) o ticket de rollo.
+//                          Sin formato: el de Configuración → Impresora y ticket.
 // Sin la clave, los datos vienen de /api/pos/sales/[id]: sin sesión iniciada no muestra nada.
 // ═══════════════════════════════════════════════════════════════════
 import { metodoLabel } from "@/lib/metodos";
@@ -17,11 +19,12 @@ type Data = {
   sale: {
     id: number; status: string; created_at: string; price_list: string; seller_name: string | null;
     subtotal: number; discount: number; total: number; customer_name: string | null; customer_doc: string | null; customer_address?: string | null;
-    items: { name: string; quantity: number; unit_price: number; subtotal: number }[];
+    customer_phone?: string | null;
+    items: { name: string; quantity: number; unit_price: number; subtotal: number; code?: string | null }[];
     payments: { method: "cash" | "transfer"; amount: number }[];
   };
-  business: { name: string; phone: string; address: string; cuit?: string; header: string; footer: string };
-  print?: { width: 58 | 80; font: "chica" | "normal" | "grande"; copies: 1 | 2 | 3 };
+  business: { name: string; phone: string; address: string; cuit?: string; header: string; footer: string; iva?: string; iibb?: string; inicio?: string };
+  print?: { width: 58 | 80; font: "chica" | "normal" | "grande"; copies: 1 | 2 | 3; format?: "ticket" | "a4" };
 };
 
 // Ticket de prueba (Configuración → "Imprimir ticket de prueba")
@@ -36,8 +39,8 @@ function sampleData(cfg: any): Data {
             subtotal: 18500, discount: 0, total: 18500, customer_name: null, customer_doc: null, items,
             payments: [{ method: "cash", amount: 18500 }] },
     business: { name: cfg.business_name, phone: cfg.ticket_phone, address: cfg.ticket_address, cuit: cfg.ticket_cuit,
-                header: cfg.ticket_header, footer: cfg.ticket_footer },
-    print: { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies },
+                header: cfg.ticket_header, footer: cfg.ticket_footer, iva: cfg.ticket_iva, iibb: cfg.ticket_iibb, inicio: cfg.ticket_inicio },
+    print: { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies, format: cfg.print_format },
   };
 }
 
@@ -60,15 +63,15 @@ const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
 const CSS = `
   @page { size: __PAGE__; margin: 0; }
   html, body { background: #fff !important; color: #000 !important; overflow: visible !important; }
-  .tk { width: __INNER__; margin: 0 auto; padding: 4mm 0 6mm; font-family: "Courier New", ui-monospace, monospace; font-size: __FS__; line-height: 1.35; color: #000; }
+  .tk { width: __INNER__; margin: 0 auto; padding: 1mm 0 2mm; font-family: "Courier New", ui-monospace, monospace; font-size: __FS__; line-height: 1.22; color: #000; }
   .tk * { color: #000; }
   .c { text-align: center; }
   .b { font-weight: 700; }
   .name { font-size: __FSN__; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
-  .hr { border-top: 1px dashed #000; margin: 6px 0; }
+  .hr { border-top: 1px dashed #000; margin: 4px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
   .row > span:last-child { white-space: nowrap; text-align: right; }
-  .item { margin: 3px 0; }
+  .item { margin: 2px 0; }
   .item-name { word-break: break-word; }
   .small { font-size: __FSS__; }
   .total { font-size: __FST__; font-weight: 800; }
@@ -88,12 +91,14 @@ export default function TicketPage() {
   const [err, setErr] = useState("");
   const [autoPrint, setAutoPrint] = useState(false);
   const [publicView, setPublicView] = useState(false);
+  const [formatoQs, setFormatoQs] = useState<"ticket" | "a4" | null>(null);
 
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
     setAutoPrint(qs.get("imprimir") === "1");
     const k = qs.get("k");
     setPublicView(!!k);
+    const f = qs.get("formato"); setFormatoQs(f === "a4" || f === "ticket" ? f : null);
     if (id === "prueba") {
       fetch("/api/config", { credentials: "include", cache: "no-store" })
         .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Iniciá sesión para imprimir la prueba"); return d; })
@@ -115,23 +120,30 @@ export default function TicketPage() {
     const medir = () => {
       const els = Array.from(document.querySelectorAll<HTMLElement>(".tk"));
       if (!els.length) return;
-      const px = Math.max(...els.map((e) => e.scrollHeight));
-      setAltoMm(Math.ceil((px * 25.4) / 96) + 4);   // px → mm, más un margen chico para el corte
+      // En pantalla el ticket tiene relleno extra arriba y abajo: se descuenta y se suma el de papel (3 mm)
+      const px = Math.max(...els.map((e) => {
+        const st = getComputedStyle(e);
+        return e.scrollHeight - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom);
+      }));
+      setAltoMm(Math.ceil((px * 25.4) / 96) + 3);   // px → mm
     };
     medir();
     (document as any).fonts?.ready?.then(medir).catch(() => {});
   }, [data]);
 
-  // Imprime apenas está dibujado y medido
+  const esA4 = (formatoQs ?? data?.print?.format) === "a4";
+  // Imprime apenas está dibujado y medido (la hoja A4 no necesita medirse)
   useEffect(() => {
-    if (data && autoPrint && altoMm) {
+    if (data && autoPrint && (altoMm || esA4)) {
       const t = setTimeout(() => window.print(), 150);
       return () => clearTimeout(t);
     }
-  }, [data, autoPrint, altoMm]);
+  }, [data, autoPrint, altoMm, esA4]);
 
   if (err) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#b91c1c" }}>{err}</div>;
   if (!data) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#666" }}>Cargando…</div>;
+
+  if (esA4) return <HojaA4 data={data} autoPrint={autoPrint} publicView={publicView} prueba={id === "prueba"} />;
 
   const { sale: s, business: b } = data;
   const pr = data.print || { width: 80, font: "normal", copies: 1 };
@@ -175,8 +187,9 @@ export default function TicketPage() {
             {varias && <div className="part">BOLETA {pi + 1} DE {partes.length}</div>}
             <div>Cliente: {s.customer_name ? `${s.customer_name}${s.customer_doc ? ` (${s.customer_doc})` : ""}` : "Consumidor final"}</div>
             {s.customer_name && s.customer_address && <div>Dirección: {s.customer_address}</div>}
-            {s.seller_name && <div>Atendió: {s.seller_name}</div>}
-            {s.price_list === "wholesale" && <div>Lista: Mayorista</div>}
+            {(s.seller_name || s.price_list === "wholesale") && (
+              <div>{[s.seller_name && `Atendió: ${s.seller_name}`, s.price_list === "wholesale" && "Mayorista"].filter(Boolean).join(" · ")}</div>
+            )}
             {s.status === "voided" && <div className="void">VENTA ANULADA</div>}
             <div className="hr" />
 
@@ -201,21 +214,21 @@ export default function TicketPage() {
                   <div key={k} className="row small"><span>Boleta {k + 1} ({p2.length} prod.)</span><span>{money(sumar(p2))}</span></div>
                 ))}
                 {varias && <div className="hr" />}
-                <div className="row small"><span>{units} {units === 1 ? "artículo" : "artículos"}{varias ? ` en ${partes.length} boletas` : ""}</span><span /></div>
+                {varias && <div className="row small"><span>{units} artículos en {partes.length} boletas</span><span /></div>}
                 {s.discount > 0 && (
                   <>
                     <div className="row"><span>Subtotal</span><span>{money(s.subtotal)}</span></div>
                     <div className="row"><span>{discountLabel(s.subtotal, s.discount)}</span><span>- {money(s.discount)}</span></div>
                   </>
                 )}
-                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}</span><span>{money(s.total)}</span></div>
+                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}{!varias && <span className="small" style={{ fontWeight: 400 }}> ({units} art.)</span>}</span><span>{money(s.total)}</span></div>
                 {s.payments.map((p, i) => (
                   <div key={i} className="row"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
                 ))}
                 <div className="hr" />
                 <div className="c">
                   <div className="b" style={{ whiteSpace: "pre-line" }}>{b.footer}</div>
-                  <div className="small" style={{ marginTop: 4 }}>Comprobante no válido como factura</div>
+                  <div className="small">Comprobante no válido como factura</div>
                 </div>
               </>
             )}
@@ -225,3 +238,132 @@ export default function TicketPage() {
     </>
   );
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// HOJA A4 — con la forma de una factura de ARCA, pero NO es una factura:
+// lleva la "X" (comprobante no fiscal) y "Documento no válido como factura". Sin CAE ni QR.
+// Con 2 o 3 copias salen ORIGINAL / DUPLICADO / TRIPLICADO.
+// ═══════════════════════════════════════════════════════════════════
+const COPIAS = ["ORIGINAL", "DUPLICADO", "TRIPLICADO"];
+
+function HojaA4({ data, autoPrint, publicView, prueba }: { data: Data; autoPrint: boolean; publicView: boolean; prueba: boolean }) {
+  const { sale: s, business: b } = data;
+  const copias = publicView ? 1 : (data.print?.copies || 1);
+  const d = new Date(s.created_at);
+  const fecha = d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const hora = d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const numero = `0001-${String(s.id).padStart(8, "0")}`;
+  const pago = s.payments.length > 1 ? s.payments.map((p) => `${metodoLabel(p.method)} ${money(p.amount)}`).join(" + ") : metodoLabel(s.payments[0]?.method || "cash");
+  return (
+    <>
+      <style dangerouslySetInnerHTML={{ __html: A4_CSS }} />
+      {!autoPrint && (
+        <div className="a4-bar">
+          <button onClick={() => window.print()}>{publicView ? "Guardar / Imprimir" : "Imprimir"}</button>
+          {!publicView && <button className="ghost" onClick={() => { window.close(); setTimeout(() => history.back(), 200); }}>Cerrar</button>}
+        </div>
+      )}
+      {Array.from({ length: copias }).map((_, ci) => (
+        <div className="a4" key={ci}>
+          {s.status === "voided" && <div className="a4-anulada">ANULADA</div>}
+          <div className="a4-copia">{COPIAS[ci] || `COPIA ${ci + 1}`}</div>
+          {/* Encabezado: emisor · letra · datos del comprobante */}
+          <div className="a4-head">
+            <div className="a4-emisor">
+              <div className="a4-razon">{b.name}</div>
+              {b.address && <div><b>Domicilio comercial:</b> {b.address}</div>}
+              {b.phone && <div><b>Teléfono:</b> {b.phone}</div>}
+              {b.iva && <div><b>Condición frente al IVA:</b> {b.iva}</div>}
+              {b.header && <div className="a4-muted" style={{ whiteSpace: "pre-line" }}>{b.header}</div>}
+            </div>
+            <div className="a4-letra"><div className="x">X</div><small>NO VÁLIDO<br />COMO FACTURA</small></div>
+            <div className="a4-comp">
+              <div className="a4-tit">COMPROBANTE DE VENTA</div>
+              <div><b>Punto de venta:</b> 0001 &nbsp; <b>Comp. N°:</b> {String(s.id).padStart(8, "0")}</div>
+              <div><b>Fecha de emisión:</b> {fecha} {hora}</div>
+              {b.cuit && <div><b>CUIT:</b> {b.cuit}</div>}
+              {b.iibb && <div><b>Ingresos Brutos:</b> {b.iibb}</div>}
+              {b.inicio && <div><b>Inicio de actividades:</b> {b.inicio}</div>}
+            </div>
+          </div>
+          {prueba && <div className="a4-prueba">HOJA DE PRUEBA</div>}
+
+          {/* Receptor */}
+          <div className="a4-box a4-cli">
+            <div><b>Apellido y nombre / Razón social:</b> {s.customer_name || "Consumidor final"}</div>
+            <div><b>CUIT / DNI:</b> {s.customer_doc || "—"}</div>
+            <div><b>Condición frente al IVA:</b> Consumidor final</div>
+            <div><b>Domicilio:</b> {s.customer_address || "—"}</div>
+            <div><b>Condición de venta:</b> {pago}</div>
+            <div><b>Lista:</b> {s.price_list === "wholesale" ? "Mayorista" : "Minorista"}{s.seller_name ? ` · Atendió: ${s.seller_name}` : ""}</div>
+          </div>
+
+          {/* Detalle */}
+          <table className="a4-tabla">
+            <thead>
+              <tr><th style={{ width: "13%" }}>Código</th><th>Producto / Servicio</th><th className="n" style={{ width: "9%" }}>Cant.</th>
+                  <th className="n" style={{ width: "15%" }}>Precio unit.</th><th className="n" style={{ width: "16%" }}>Subtotal</th></tr>
+            </thead>
+            <tbody>
+              {s.items.map((it, i) => (
+                <tr key={i}><td>{it.code || "—"}</td><td>{it.name}</td><td className="n">{it.quantity}</td>
+                    <td className="n">{money(it.unit_price)}</td><td className="n">{money(it.subtotal)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+
+          {/* Totales */}
+          <div className="a4-pie">
+            <div className="a4-notas">
+              <div>{s.items.reduce((n, i) => n + i.quantity, 0)} unidades · {s.items.length} {s.items.length === 1 ? "producto" : "productos"}</div>
+              {b.footer && <div style={{ whiteSpace: "pre-line", marginTop: 4 }}>{b.footer}</div>}
+            </div>
+            <div className="a4-totales">
+              <div className="r"><span>Subtotal:</span><b>{money(s.subtotal)}</b></div>
+              {s.discount > 0 && <div className="r"><span>{discountLabel(s.subtotal, s.discount)}:</span><b>- {money(s.discount)}</b></div>}
+              <div className="r tot"><span>Importe total:</span><b>{money(s.total)}</b></div>
+            </div>
+          </div>
+          <div className="a4-legal">DOCUMENTO NO VÁLIDO COMO FACTURA · Comprobante interno de venta N° {numero}</div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+const A4_CSS = `
+  @page { size: A4; margin: 12mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .a4 { position: relative; width: 186mm; margin: 0 auto; font-family: Arial, Helvetica, sans-serif; font-size: 10.5pt; color: #000; line-height: 1.35; }
+  .a4 * { color: #000; }
+  .a4 + .a4 { break-before: page; page-break-before: always; }
+  .a4-copia { text-align: center; font-weight: 700; font-size: 10pt; border: 1px solid #000; border-bottom: 0; padding: 2px; letter-spacing: .1em; }
+  .a4-head { display: grid; grid-template-columns: 1fr 22mm 1fr; border: 1px solid #000; }
+  .a4-emisor, .a4-comp { padding: 3mm 4mm; }
+  .a4-razon { font-size: 15pt; font-weight: 800; text-transform: uppercase; margin-bottom: 2mm; }
+  .a4-tit { font-size: 13pt; font-weight: 800; margin-bottom: 2mm; }
+  .a4-letra { border-left: 1px solid #000; border-right: 1px solid #000; text-align: center; padding-top: 2mm; }
+  .a4-letra .x { font-size: 30pt; font-weight: 800; border: 2px solid #000; width: 14mm; margin: 0 auto 1mm; line-height: 1.15; }
+  .a4-letra small { font-size: 6.5pt; font-weight: 700; display: block; line-height: 1.2; }
+  .a4-muted { font-size: 9pt; margin-top: 1mm; }
+  .a4-box { border: 1px solid #000; border-top: 0; padding: 2.5mm 4mm; }
+  .a4-cli { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 6mm; }
+  .a4-tabla { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+  .a4-tabla th { background: #e5e7eb; border: 1px solid #000; padding: 1.5mm 2mm; text-align: left; font-size: 9.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .a4-tabla td { border-bottom: 1px solid #bbb; padding: 1.5mm 2mm; vertical-align: top; }
+  .a4-tabla .n { text-align: right; white-space: nowrap; }
+  .a4-tabla tr { break-inside: avoid; }
+  .a4-pie { display: grid; grid-template-columns: 1fr 70mm; gap: 6mm; margin-top: 4mm; break-inside: avoid; }
+  .a4-notas { font-size: 9.5pt; }
+  .a4-totales { border: 1px solid #000; padding: 2mm 4mm; }
+  .a4-totales .r { display: flex; justify-content: space-between; padding: 1mm 0; }
+  .a4-totales .tot { border-top: 1px solid #000; margin-top: 1mm; padding-top: 2mm; font-size: 13pt; }
+  .a4-legal { margin-top: 6mm; text-align: center; font-weight: 800; font-size: 10pt; border-top: 1px solid #000; padding-top: 2mm; letter-spacing: .03em; }
+  .a4-prueba { border: 2px solid #000; text-align: center; font-weight: 800; padding: 2mm; margin-top: 2mm; }
+  .a4-anulada { position: absolute; top: 90mm; left: 0; right: 0; text-align: center; font-size: 70pt; font-weight: 900; opacity: .12; transform: rotate(-20deg); pointer-events: none; }
+  .a4-bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-family: system-ui, sans-serif; z-index: 2; }
+  .a4-bar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #1c5799; background: #1c5799; color: #fff !important; font-weight: 700; cursor: pointer; font-size: 14px; }
+  .a4-bar button.ghost { background: #fff; color: #444 !important; border-color: #e5e7eb; }
+  @media screen { body { background: #e5e7eb !important; } .a4 { background: #fff; padding: 12mm; width: 210mm; box-sizing: border-box; margin: 16px auto; box-shadow: 0 4px 16px rgba(0,0,0,.12); } }
+  @media print { .a4-bar { display: none !important; } }
+`;

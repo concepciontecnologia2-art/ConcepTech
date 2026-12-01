@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════════════════════════════
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { SaleScreen, SalesList, api, card, seg, fmtWhen, POS_CSS } from "@/components/admin/pos";
+import { SaleScreen, SalesList, UltimasVentas, api, card, seg, fmtWhen, POS_CSS } from "@/components/admin/pos";
 
 type View = "venta" | "ventas";
 type SessionInfo = { id: number; opened_at: string } | null;
@@ -90,6 +90,9 @@ function Ventas() {
           <div><kbd>Esc</kbd> limpiar búsqueda</div>
           <div><kbd>F10</kbd> artículo rápido</div>
         </div>
+
+        {/* Últimas 5 ventas, al lado del carrito (solo en la compu) */}
+        {view === "venta" && <UltimasVentas refreshKey={refreshKey} onVerTodas={() => setView("ventas")} />}
 
         <Link href="/admin/caja" className="side-note" style={{ color: "#0891b2", fontWeight: 600, textDecoration: "none" }}>Totales y cierre en Caja →</Link>
       </aside>

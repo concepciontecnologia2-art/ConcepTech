@@ -9,9 +9,11 @@ export async function getTicketData(id: number) {
               s.subtotal::float AS subtotal, s.discount::float AS discount, s.total::float AS total,
               cu.name AS customer_name, cu.dni_cuit AS customer_doc, NULLIF(cu.address, '') AS customer_address,
               NULLIF(cu.phone, '') AS customer_phone,
-              COALESCE((SELECT json_agg(json_build_object('name', product_name, 'quantity', quantity,
-                          'unit_price', unit_price::float, 'subtotal', subtotal::float) ORDER BY id)
-                        FROM sale_items WHERE sale_id = s.id), '[]') AS items,
+              COALESCE((SELECT json_agg(json_build_object('name', si.product_name, 'quantity', si.quantity,
+                          'unit_price', si.unit_price::float, 'subtotal', si.subtotal::float,
+                          'code', COALESCE(NULLIF(p.sku, ''), si.product_id::text)) ORDER BY si.id)
+                        FROM sale_items si LEFT JOIN products p ON p.id = si.product_id
+                        WHERE si.sale_id = s.id), '[]') AS items,
               COALESCE((SELECT json_agg(json_build_object('method', method, 'amount', amount::float) ORDER BY id)
                         FROM sale_payments WHERE sale_id = s.id), '[]') AS payments
        FROM sales s
@@ -30,7 +32,10 @@ export async function getTicketData(id: number) {
     cuit: cfg.ticket_cuit,
     header: cfg.ticket_header,
     footer: cfg.ticket_footer,
+    iva: cfg.ticket_iva,
+    iibb: cfg.ticket_iibb,
+    inicio: cfg.ticket_inicio,
   };
-  const print = { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies };
+  const print = { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies, format: cfg.print_format };
   return { sale, business, print };
 }

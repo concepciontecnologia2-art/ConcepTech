@@ -4,6 +4,8 @@
 // Los precios y el total se calculan acá con los precios de la base:
 // lo que mande el navegador se ignora. Si no hay stock suficiente,
 // el pedido se rechaza y no se descuenta nada.
+import { guardarClienteWeb } from "@/lib/clientesWeb";
+import { pool } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireAdmin, errorResponse, withTransaction, PosError, toCents, fromCents } from "@/lib/pos";
@@ -138,6 +140,9 @@ export async function POST(req: NextRequest) {
       }
       return o;
     });
+
+    // El cliente queda guardado en Clientes (si falla, el pedido igual ya entró)
+    await guardarClienteWeb(pool, order).catch((e) => console.warn("[clientes-web]", e?.message));
 
     return NextResponse.json(order, { status: 201 });
   } catch (e) { return errorResponse(e); }

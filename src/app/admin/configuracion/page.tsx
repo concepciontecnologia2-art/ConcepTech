@@ -95,6 +95,10 @@ export default function ConfiguracionPage() {
               <div className="cf-card">
                 <h2>Impresora</h2>
                 <p className="cf-hint">La impresora se elige en la ventana de impresión de Chrome (se hace una vez y queda). Acá se ajusta cómo sale el ticket.</p>
+                <Field label="Qué imprime el botón Imprimir" hint="El otro formato igual se puede imprimir desde «Ventas de hoy», abriendo la venta.">
+                  <Seg value={f.print_format} onChange={(v) => set("print_format", v)}
+                       options={[["ticket", "Ticket (impresora de rollo)"], ["a4", "Hoja A4 (estilo factura)"]]} />
+                </Field>
                 <Field label="Ancho del papel" hint="Medí el rollo: el común de comercio es de 80 mm; el angosto, de 58 mm.">
                   <Seg value={f.ticket_width_mm} onChange={(v) => set("ticket_width_mm", v)}
                        options={[[80, "80 mm (común)"], [58, "58 mm (angosto)"]]} />
@@ -123,6 +127,12 @@ export default function ConfiguracionPage() {
                   <Field label="Teléfono"><input className="cf-in" value={f.ticket_phone} maxLength={40} onChange={(e) => set("ticket_phone", e.target.value)} /></Field>
                 </div>
                 <Field label="CUIT (opcional)"><input className="cf-in" value={f.ticket_cuit} maxLength={30} placeholder="Ej: 20-12345678-9" onChange={(e) => set("ticket_cuit", e.target.value)} /></Field>
+                <p className="cf-hint" style={{ marginTop: 12 }}>Solo para la hoja A4 (opcionales):</p>
+                <div className="cf-two">
+                  <Field label="Condición frente al IVA"><input className="cf-in" value={f.ticket_iva} maxLength={60} placeholder="Ej: Responsable Monotributo" onChange={(e) => set("ticket_iva", e.target.value)} /></Field>
+                  <Field label="Ingresos Brutos"><input className="cf-in" value={f.ticket_iibb} maxLength={40} onChange={(e) => set("ticket_iibb", e.target.value)} /></Field>
+                </div>
+                <Field label="Inicio de actividades"><input className="cf-in" value={f.ticket_inicio} maxLength={20} placeholder="Ej: 01/03/2020" onChange={(e) => set("ticket_inicio", e.target.value)} /></Field>
                 <Field label="Texto arriba (opcional)" hint="Ej: horarios, Instagram, «Envíos a domicilio».">
                   <textarea className="cf-in" rows={2} value={f.ticket_header} maxLength={300} onChange={(e) => set("ticket_header", e.target.value)} />
                 </Field>
@@ -210,7 +220,7 @@ export default function ConfiguracionPage() {
 
 // "Valores de fábrica" solo para la pestaña abierta: conserva lo de las otras pestañas
 const TAB_KEYS: Record<Tab, (keyof Config)[]> = {
-  ticket: ["ticket_width_mm", "ticket_font", "ticket_copies", "business_name", "ticket_address", "ticket_phone", "ticket_cuit", "ticket_header", "ticket_footer"],
+  ticket: ["print_format", "ticket_width_mm", "ticket_font", "ticket_copies", "business_name", "ticket_address", "ticket_phone", "ticket_cuit", "ticket_iva", "ticket_iibb", "ticket_inicio", "ticket_header", "ticket_footer"],
   ventas: ["pos_price_list", "pos_payment", "pos_print", "pos_confirm", "wa_mode"],
   stock: ["stock_reorder_at", "stock_low_max", "order_qty"],
   apariencia: ["ui_font", "ui_zebra"],

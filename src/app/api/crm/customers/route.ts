@@ -1,6 +1,7 @@
 // GET  ?q=juan&type=retail|wholesale&estado=activos|inactivos → lista de clientes con lo que compraron
 //      ?q=juan&limit=8 → modo buscador (rápido, sin estadísticas)
 // POST { name, phone, email, dni_cuit, address, city, customer_type, notes } → alta de cliente
+import { sincronizarClientesWeb } from "@/lib/clientesWeb";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { requireUser, errorResponse } from "@/lib/pos";
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
+    // Pedidos de la tienda web que todavía no están en Clientes (si falla, la lista sale igual)
+    await sincronizarClientesWeb().catch((e) => console.warn("[clientes-web]", e?.message));
     const sp = req.nextUrl.searchParams;
     const q = (sp.get("q") || "").trim().slice(0, 100);
     const type = sp.get("type");

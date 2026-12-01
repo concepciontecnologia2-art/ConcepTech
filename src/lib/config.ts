@@ -17,6 +17,10 @@ export type Config = {
   ticket_width_mm: 58 | 80;            // ancho del rollo en mm
   ticket_font: "chica" | "normal" | "grande";
   ticket_copies: 1 | 2 | 3;
+  print_format: "ticket" | "a4";    // qué imprime el botón Imprimir: ticket de rollo u hoja A4
+  ticket_iva: string;               // datos extra que salen en la hoja A4 (opcionales)
+  ticket_iibb: string;
+  ticket_inicio: string;
   // ── Ventas ──
   pos_price_list: "wholesale" | "retail";
   pos_payment: "cash" | "transfer";
@@ -42,6 +46,10 @@ export const CONFIG_DEFAULTS: Config = {
   ticket_width_mm: 80,
   ticket_font: "normal",
   ticket_copies: 1,
+  print_format: "ticket",
+  ticket_iva: "",
+  ticket_iibb: "",
+  ticket_inicio: "",
   pos_price_list: "wholesale",
   pos_payment: "cash",
   pos_print: false,
@@ -58,6 +66,7 @@ export const CONFIG_KEYS = Object.keys(CONFIG_DEFAULTS) as (keyof Config)[];
 
 const TEXT_MAX: Partial<Record<keyof Config, number>> = {
   business_name: 60, ticket_address: 120, ticket_phone: 40, ticket_cuit: 30, ticket_header: 300, ticket_footer: 300,
+  ticket_iva: 60, ticket_iibb: 40, ticket_inicio: 20,
 };
 const int = (v: unknown, min: number, max: number) => {
   const n = Math.trunc(Number(v));
@@ -80,6 +89,7 @@ export function parseConfigValue<K extends keyof Config>(key: K, raw: unknown): 
     case "ticket_width_mm":   return oneOf(raw, [58, 80] as const) as Config[K] | null;
     case "ticket_font":    return oneOf(raw, ["chica", "normal", "grande"] as const) as Config[K] | null;
     case "ticket_copies":  return oneOf(raw, [1, 2, 3] as const) as Config[K] | null;
+    case "print_format":   return oneOf(raw, ["ticket", "a4"] as const) as Config[K] | null;
     case "pos_price_list": return oneOf(raw, ["wholesale", "retail"] as const) as Config[K] | null;
     case "pos_payment":    return oneOf(raw, ["cash", "transfer"] as const) as Config[K] | null;
     case "wa_mode":        return oneOf(raw, ["web", "app"] as const) as Config[K] | null;

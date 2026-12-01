@@ -169,12 +169,15 @@ export function Modal({ children, onClose }: { children: React.ReactNode; onClos
 // En celular/tablet (iPhone sobre todo) el navegador ignora imprimir desde un marco oculto
 // y el botón parecía no hacer nada: ahí se abre el ticket en otra pestaña, con su botón
 // "Imprimir" (desde ahí también se puede guardar como PDF o compartir).
-export function printTicket(saleId: number) {
+// formato: "ticket" (rollo) o "a4" (hoja estilo factura). Sin formato: el de Configuración.
+export function printTicket(saleId: number, formato?: "ticket" | "a4") {
+  const fq = formato ? `formato=${formato}` : "";
   const touch = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);   // iPad nuevo
   if (touch) {
-    const w = window.open(`/ticket/${saleId}`, "_blank");
-    if (!w) window.location.href = `/ticket/${saleId}`;   // si bloqueó la pestaña nueva, se abre en la misma
+    const url = `/ticket/${saleId}${fq ? `?${fq}` : ""}`;
+    const w = window.open(url, "_blank");
+    if (!w) window.location.href = url;   // si bloqueó la pestaña nueva, se abre en la misma
     return;
   }
   document.getElementById("ticket-frame")?.remove();
@@ -182,7 +185,7 @@ export function printTicket(saleId: number) {
   f.id = "ticket-frame";
   f.title = "Ticket";
   f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  f.src = `/ticket/${saleId}?imprimir=1`;
+  f.src = `/ticket/${saleId}?imprimir=1${fq ? `&${fq}` : ""}`;
   document.body.appendChild(f);
 }
 
@@ -957,6 +960,44 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
 // ═══════════════════════════════════════════════════════════════════
 // VENTAS DEL TURNO
 // ═══════════════════════════════════════════════════════════════════
+// ─── Últimas 5 ventas (columna de la izquierda en Ventas, en la compu) ───
+export function UltimasVentas({ refreshKey, onVerTodas }: { refreshKey: number; onVerTodas: () => void }) {
+  const [list, setList] = useState<Sale[] | null>(null);
+  const [shareId, setShareId] = useState<number | null>(null);
+  const load = useCallback(() => { api("/api/pos/sales").then((d: Sale[]) => setList(d.slice(0, 5))).catch(() => {}); }, []);
+  useEffect(load, [load, refreshKey]);
+  if (!list) return null;
+  return (
+    <div className="ult">
+      <div className="ult-h"><b>Últimas ventas</b><button onClick={onVerTodas}>Ver todas →</button></div>
+      {list.length === 0 && <p className="ult-empty">Todavía no hay ventas en esta caja.</p>}
+      {list.map((x) => {
+        const sent = !!x.wa_sent_at;
+        return (
+          <div key={x.id} className={`ult-r${x.status === "voided" ? " v" : ""}`}>
+            <div className="ult-t">
+              <span>#{x.id} · {new Date(x.created_at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+              <b>{fmt(x.total)}</b>
+            </div>
+            <div className="ult-b">
+              <span className="ult-c">{x.status === "voided" ? "Anulada" : x.customer_name || "Consumidor final"}</span>
+              <span className="ult-a">
+                <button title="Imprimir" aria-label="Imprimir" onClick={() => printTicket(x.id)}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>
+                </button>
+                {x.status !== "voided" && (sent
+                  ? <span className="ult-ok" title="Ticket ya enviado por WhatsApp">✓ Enviado</span>
+                  : <button className="wa" title="Enviar ticket por WhatsApp" onClick={() => setShareId(x.id)}>WhatsApp</button>)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+      {shareId && <ShareTicket saleId={shareId} onSent={() => {}} onClose={() => { setShareId(null); load(); }} />}
+    </div>
+  );
+}
+
 export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: number; onChange: () => void; canVoid: boolean }) {
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1079,6 +1120,10 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                     <div className="sl-line" style={{ borderTop: "1px dashed #e5e7eb", paddingTop: 6 }}>
                       <span className="sl-muted">{payLabel(x)}{x.seller_name ? ` · vendió ${x.seller_name}` : ""}{x.void_reason ? ` · Motivo: ${x.void_reason}` : ""}</span>
                       <span /><b>{fmt(x.total)}</b>
+                    </div>
+                    <div className="sl-print2">
+                      <button onClick={() => printTicket(x.id, "ticket")}>🧾 Imprimir ticket</button>
+                      <button onClick={() => printTicket(x.id, "a4")}>📄 Imprimir hoja A4</button>
                     </div>
                   </div>
                 )}
@@ -1358,6 +1403,9 @@ export const POS_CSS = `
   .sl-acts .sl-print{padding:5px 8px;color:#475467}
   .sl-acts .sl-print:hover{background:#f2f4f7}
   .sl-acts .sl-wa{background:#dcfce7;border-color:#86efac;color:#15803d}
+  .sl-print2{display:flex;gap:8px;flex-wrap:wrap;padding-top:8px}
+  .sl-print2 button{padding:7px 12px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;color:#344054}
+  .sl-print2 button:hover{border-color:#1c5799;color:#0f4c8a}
   .sl-acts .sl-wa.sent{background:#f2f4f7;border-color:#d0d5dd;color:#16a34a;cursor:default;opacity:1}
   .sl-acts .red{background:#fef2f2;border-color:#fecaca;color:#dc2626}
   .sl-chev{color:#98a2b3;font-size:12px;width:12px;text-align:center}
@@ -1402,5 +1450,23 @@ export const POS_CSS = `
   .state.off{background:#f2f4f7;color:#667085}
   .state .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
   .keys{font-size:11px;color:#9ca3af;line-height:1.7}
+  /* Últimas ventas: solo en la compu (columna izquierda) */
+  .ult{display:none}
+  @media(min-width:1024px){
+    .ult{display:block;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:8px 10px}
+    .ult-h{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:4px}
+    .ult-h button{border:0;background:none;color:#0f4c8a;font-weight:700;font-size:11.5px;cursor:pointer;font-family:inherit;padding:0}
+    .ult-empty{font-size:12px;color:#98a2b3;padding:4px 0}
+    .ult-r{padding:6px 0;border-top:1px solid #f0f2f5}
+    .ult-r.v .ult-t b{text-decoration:line-through;color:#98a2b3}
+    .ult-t{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#667085}
+    .ult-t b{color:#101828;font-size:13px}
+    .ult-b{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:2px}
+    .ult-c{font-size:11.5px;color:#475467;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .ult-a{display:flex;gap:4px;flex:0 0 auto;align-items:center}
+    .ult-a button{border:1px solid #d0d5dd;background:#fff;border-radius:6px;height:22px;min-width:24px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#475467;font-weight:700;font-size:10.5px;font-family:inherit;padding:0 6px}
+    .ult-a button.wa{background:#dcfce7;border-color:#86efac;color:#15803d}
+    .ult-ok{font-size:10.5px;font-weight:700;color:#16a34a}
+  }
   .keys kbd{font:700 10px ui-monospace,monospace;border:1px solid #e5e7eb;border-bottom-width:2px;border-radius:5px;padding:0 5px;color:#666;background:#fff}
 `;
