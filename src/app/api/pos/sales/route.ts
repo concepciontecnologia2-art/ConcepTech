@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
               s.subtotal::float AS subtotal, s.discount::float AS discount, s.total::float AS total,
               COALESCE((
                 SELECT json_agg(json_build_object(
-                  'product_id', si.product_id, 'name', si.product_name, 'quantity', si.quantity,
+                  'id', si.id, 'product_id', si.product_id, 'name', si.product_name, 'quantity', si.quantity,
                   'unit_price', si.unit_price::float, 'subtotal', si.subtotal::float
                 ) ORDER BY si.id)
                 FROM sale_items si WHERE si.sale_id = s.id

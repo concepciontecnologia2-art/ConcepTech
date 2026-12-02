@@ -50,7 +50,7 @@ type Line = {
 type Supplier = { id: number; name: string };
 type Category = { id: number; name: string };
 type History = { id: number; invoice_number: string | null; invoice_date: string | null; total: number | null; confirmed_at: string;
-                 supplier_name: string | null; lines: number; units: number; cost_total: number; notes: string | null };
+                 supplier_name: string | null; lines: number; units: number; cost_total: number; notes: string | null; transport_cost?: number };
 
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n || 0);
 const num = (s: string) => { const n = Number(String(s).replace(",", ".")); return Number.isFinite(n) ? n : 0; };
@@ -102,6 +102,15 @@ const CSS = `
   .cp-lines{display:flex;flex-direction:column}
   .cp-line{display:grid;grid-template-columns:minmax(0,2.2fr) 80px 120px minmax(0,2.4fr) 34px;gap:10px;align-items:start;padding:12px 0;border-bottom:1px solid #f2f4f7}
   .cp-line-h{font-size:11px;font-weight:700;color:#98a2b3;text-transform:uppercase;padding-bottom:6px;border-bottom:1px solid #eaecf0}
+  .cp-mlab{display:none}
+  .cp-tr-add{justify-self:start;font-size:13px}
+  .cp-tr{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e5e7eb;max-width:460px}
+  .cp-tr-row{display:flex;align-items:center;gap:10px}
+  .cp-tr-in{display:inline-flex;align-items:center;gap:4px;font-weight:700;flex:1;min-width:0}
+  .cp-tr-in .cp-in{width:100%;max-width:150px;min-width:0}
+  .cp-tr-chk{display:flex;align-items:flex-start;gap:6px;font-size:12px;color:#444;cursor:pointer;line-height:1.35}
+  .cp-tr-chk input{margin-top:2px}
+  .cp-c-qty .cp-in,.cp-c-cost .cp-in{width:100%}
   .cp-raw{font-size:13px;font-weight:600;word-break:break-word}
   .cp-raw small{display:block;font-weight:500;color:#9ca3af;font-size:11px;margin-top:2px}
   .cp-chip{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;margin-top:4px}
@@ -122,8 +131,14 @@ const CSS = `
   .cp-hist td{padding:9px 8px;border-bottom:1px solid #f2f4f7}
   .cp-hist .n{text-align:right;white-space:nowrap}
   @media(max-width:820px){
-    .cp-line{grid-template-columns:minmax(0,1fr) 80px 110px 34px}
-    .cp-line > .cp-pick{grid-column:1 / -1;order:5}
+    .cp-line{grid-template-columns:90px minmax(0,1fr) 34px;grid-template-areas:"desc desc x" "qty cost cost" "pick pick pick";gap:8px 10px}
+    .cp-c-desc{grid-area:desc}
+    .cp-c-qty{grid-area:qty}
+    .cp-c-cost{grid-area:cost}
+    .cp-c-x{grid-area:x}
+    .cp-line > .cp-pick{grid-area:pick}
+    .cp-mlab{display:block;font-size:10px;font-weight:700;color:#98a2b3;text-transform:uppercase;margin-bottom:3px}
+    .cp-raw{font-size:14px}
     .cp-line-h{display:none}
     .cp-grid2{grid-template-columns:minmax(0,1fr)}
   }
@@ -244,6 +259,10 @@ export default function ComprasPage() {
   const [rPct, setRPct] = useState("");
   const [wPct, setWPct] = useState("");
   const [closeOrders, setCloseOrders] = useState(true);
+  // Transporte / envío de la mercadería (en pesos)
+  const [showTransport, setShowTransport] = useState(false);
+  const [transport, setTransport] = useState("");
+  const [transportInCost, setTransportInCost] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [raw, setRaw] = useState<unknown>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -285,6 +304,7 @@ export default function ComprasPage() {
     setStep("subir"); setFiles([]); setLines([]); setRaw(null); setErr(""); setResult(null);
     setSupplierId(""); setNumber(""); setDate(""); setInvoiceTotal(null); setAddIva(false);
     setCurrency("ARS"); setDolar(""); setMergedCount(0);
+    setShowTransport(false); setTransport(""); setTransportInCost(false);
   };
 
   const read = async () => {
@@ -337,6 +357,7 @@ export default function ComprasPage() {
   const rate = isUsd ? num(dolar) : 1;          // pesos por dólar
   const costTotalOrig = lines.reduce((s, l) => s + num(l.quantity) * num(l.unit_cost), 0);   // en la moneda de la factura
   const costTotal = costTotalOrig * rate;
+  const transportAmt = showTransport ? Math.max(0, num(transport)) : 0;
   const units = lines.reduce((s, l) => s + (parseInt(l.quantity) || 0), 0);
   const pending = lines.filter((l) => !l.product && !l.create).length;
   const newCount = lines.filter((l) => l.create).length;
@@ -365,6 +386,8 @@ export default function ComprasPage() {
           notes: isUsd ? `Factura en dólares · US$ 1 = ${fmt(rate)}` : undefined,
           prices: { mode: priceMode, retail_pct: num(rPct), wholesale_pct: num(wPct) },
           close_orders: closeOrders,
+          transport: transportAmt > 0 ? transportAmt : 0,
+          transport_in_cost: transportAmt > 0 && transportInCost,
           lines: lines.map((l) => ({
             raw_description: l.raw || l.create?.name || l.product?.name || "",
             quantity: parseInt(l.quantity) || 0,
@@ -417,7 +440,7 @@ export default function ComprasPage() {
                     <td>{new Date(h.confirmed_at).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit" })}</td>
                     <td>{h.supplier_name || "—"}</td>
                     <td>{h.invoice_number || `#${h.id}`}</td>
-                    <td className="n">{h.lines}</td><td className="n">{h.units}</td><td className="n"><b>{fmt(h.cost_total)}</b></td>
+                    <td className="n">{h.lines}</td><td className="n">{h.units}</td><td className="n"><b>{fmt(h.cost_total)}</b>{(h.transport_cost || 0) > 0 && <small className="cp-note" style={{ display: "block" }}>incl. transporte {fmt(h.transport_cost!)}</small>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -556,7 +579,7 @@ export default function ComprasPage() {
                 const cost = num(l.unit_cost) * rate * ivaMul;
                 return (
                   <div key={l.key} className="cp-line">
-                    <div>
+                    <div className="cp-c-desc">
                       {l.raw ? (
                         <div className="cp-raw">
                           {l.es || l.raw}
@@ -574,8 +597,12 @@ export default function ComprasPage() {
                         </small>
                       )}
                     </div>
-                    <input className="cp-in" value={l.quantity} inputMode="numeric" onChange={(e) => upd(l.key, { quantity: e.target.value.replace(/\D/g, "") })} />
-                    <div>
+                    <div className="cp-c-qty">
+                      <span className="cp-mlab">Cant.</span>
+                      <input className="cp-in" value={l.quantity} inputMode="numeric" onChange={(e) => upd(l.key, { quantity: e.target.value.replace(/\D/g, "") })} />
+                    </div>
+                    <div className="cp-c-cost">
+                      <span className="cp-mlab">{isUsd ? "Costo unit. (US$)" : "Costo unit."}</span>
                       <input className="cp-in" value={l.unit_cost} inputMode="decimal" placeholder={isUsd ? "US$" : "$"} onChange={(e) => upd(l.key, { unit_cost: e.target.value })} />
                       {isUsd && num(l.unit_cost) > 0 && <small className="cp-note" style={{ display: "block" }}>{rate > 0 ? `= ${fmt(Math.round(cost * 100) / 100)}` : "falta el dólar"}</small>}
                       {!isUsd && addIva && num(l.unit_cost) > 0 && <small className="cp-note">con IVA {fmt(Math.round(cost * 100) / 100)}</small>}
@@ -584,7 +611,7 @@ export default function ComprasPage() {
                       onPick={(p) => upd(l.key, { product: p, create: null })}
                       onCreate={() => upd(l.key, { product: null, create: { name: niceName(l.raw), category_id: "", sku: l.code || "" } })}
                       onCreateChange={(c) => upd(l.key, { create: c })} />
-                    <button className="cp-x" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} title="Quitar renglón">×</button>
+                    <button className="cp-x cp-c-x" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} title="Quitar renglón">×</button>
                   </div>
                 );
               })}
@@ -601,6 +628,25 @@ export default function ComprasPage() {
               <span>Costo total{addIva ? " (con IVA)" : ""}: <b>{isUsd && !(rate > 0) ? "—" : fmt(Math.round(costTotal * ivaMul * 100) / 100)}</b>
                 {isUsd && <span className="cp-note"> · US$ {costTotalOrig.toLocaleString("es-AR", { maximumFractionDigits: 2 })}</span>}
                 {invoiceTotal != null && <span className="cp-note"> · la factura dice {isUsd ? `US$ ${invoiceTotal.toLocaleString("es-AR")}` : fmt(invoiceTotal)}</span>}</span>
+              {!showTransport ? (
+                <button type="button" className="cp-btn cp-tr-add" onClick={() => setShowTransport(true)}>🚚 Agregar transporte</button>
+              ) : (
+                <div className="cp-tr">
+                  <div className="cp-tr-row">
+                    <b>🚚 Transporte</b>
+                    <span className="cp-tr-in">$<input className="cp-in" autoFocus value={transport} inputMode="decimal" placeholder="0"
+                      onChange={(e) => setTransport(e.target.value.replace(/[^\d,]/g, ""))} /></span>
+                    <button type="button" className="cp-x" title="Quitar transporte" onClick={() => { setShowTransport(false); setTransport(""); setTransportInCost(false); }}>×</button>
+                  </div>
+                  <label className="cp-tr-chk">
+                    <input type="checkbox" checked={transportInCost} onChange={(e) => setTransportInCost(e.target.checked)} style={{ accentColor: "#10b981" }} />
+                    Repartirlo en el costo de los artículos (así la ganancia sale con el transporte incluido)
+                  </label>
+                  {transportAmt > 0 && !(isUsd && !(rate > 0)) && (
+                    <span>Total con transporte: <b>{fmt(Math.round((costTotal * ivaMul + transportAmt) * 100) / 100)}</b></span>
+                  )}
+                </div>
+              )}
               {supplierId && (
                 <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#444", cursor: "pointer" }}>
                   <input type="checkbox" checked={closeOrders} onChange={(e) => setCloseOrders(e.target.checked)} style={{ accentColor: "#10b981" }} />

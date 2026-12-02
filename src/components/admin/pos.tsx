@@ -13,6 +13,7 @@ import { toWhatsApp, fmtPhone } from "@/lib/phone";
 import { ticketPdf } from "@/lib/ticketPdf";
 import { discountLabel } from "@/lib/descuento";
 import { Slot } from "@/components/Slot";
+import { AdminUnlock, useAdminAccess } from "@/components/admin/session";
 
 export const fmt = (n: number) => {
   const v = n || 0;
@@ -124,7 +125,8 @@ export type Sale = {
   id: number; status: "completed" | "voided"; created_at: string; total: number; subtotal: number; discount: number;
   price_list: string; void_reason: string | null; customer_name: string | null; seller_name?: string | null;
   wa_sent_at?: string | null; wa_sent_to?: string | null;   // ticket ya mandado por WhatsApp (SQL 17)
-  items: { name: string; quantity: number; unit_price: number; subtotal: number }[];
+  notes?: string | null;   // ej. "Se anuló 1 × Funda… (motivo)"
+  items: { id?: number; name: string; quantity: number; unit_price: number; subtotal: number }[];
   payments: { method: "cash" | "transfer"; amount: number }[];
 };
 export type Movement = { id: number; type: "income" | "expense"; method: "cash" | "transfer"; amount: number; reason: string; created_at: string };
@@ -1050,6 +1052,11 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // Anular un producto de una venta ya hecha
+  const [itemVoid, setItemVoid] = useState<{ sale: Sale; item: Sale["items"][number] } | null>(null);
+  const [itemQty, setItemQty] = useState("1");
+  // Anular es solo del dueño: si no está el "Modo dueño", la ventana pide la contraseña primero
+  const isOwner = !!useAdminAccess()?.admin?.owner;
 
   const load = useCallback(() => {
     api("/api/pos/sales").then(setSales).catch(() => {}).finally(() => setLoading(false));
@@ -1064,6 +1071,26 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
       setVoiding(null); setReason(""); load(); onChange();
     } catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
+  };
+
+  const openItemVoid = (sale: Sale, item: Sale["items"][number]) => {
+    setItemVoid({ sale, item }); setItemQty(item.quantity === 1 ? "1" : ""); setReason(""); setErr("");
+  };
+  const doItemVoid = async () => {
+    if (!itemVoid?.item.id) return;
+    setBusy(true); setErr("");
+    try {
+      await api(`/api/pos/sales/${itemVoid.sale.id}/items/${itemVoid.item.id}/void`, {
+        method: "POST", body: JSON.stringify({ quantity: Number(itemQty), reason }),
+      });
+      setItemVoid(null); setReason(""); load(); onChange();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+  // Lo que se le devuelve al cliente (el descuento de la venta se reparte en la misma proporción)
+  const itemRefund = (sale: Sale, unitPrice: number, q: number) => {
+    const sub = unitPrice * q;
+    return Math.round((sale.subtotal > 0 ? sub - sale.discount * sub / sale.subtotal : sub) * 100) / 100;
   };
 
   const payLabel = (s: Sale) => s.payments.map((p) => `${metodoLabel(p.method, true)} ${fmt(p.amount)}`).join(" + ") || "—";
@@ -1154,17 +1181,26 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                         <span>{i.name}</span>
                         <span className="sl-muted">{i.quantity} × {fmt(i.unit_price)}</span>
                         <b>{fmt(i.subtotal)}</b>
+                        {x.status === "completed" && i.id && x.items.length + i.quantity > 2 ? (
+                          <button className="sl-xitem" onClick={() => openItemVoid(x, i)} title="Sacar este producto de la venta">Anular</button>
+                        ) : <span />}
                       </div>
                     ))}
                     {x.discount > 0 && <div className="sl-line"><span>{discountLabel(x.subtotal, x.discount)}</span><span /><b style={{ color: "#d97706" }}>− {fmt(x.discount)}</b></div>}
                     <div className="sl-line" style={{ borderTop: "1px dashed #e5e7eb", paddingTop: 6 }}>
-                      <span className="sl-muted">{payLabel(x)}{x.seller_name ? ` · vendió ${x.seller_name}` : ""}{x.void_reason ? ` · Motivo: ${x.void_reason}` : ""}</span>
+                      <span className="sl-muted">{payLabel(x)}{x.seller_name ? ` · vendió ${x.seller_name}` : ""}{x.void_reason ? ` · Motivo: ${x.void_reason}` : ""}{x.notes ? ` · ${x.notes}` : ""}</span>
                       <span /><b>{fmt(x.total)}</b>
                     </div>
                     <div className="sl-print2">
                       <button onClick={() => printTicket(x.id, "ticket")}>🧾 Imprimir ticket</button>
                       <button onClick={() => printTicket(x.id, "a4")}>📄 Imprimir hoja A4</button>
+                      {x.status === "completed" && (
+                        <button className="red" onClick={() => { setVoiding(x); setReason(""); setErr(""); }}>✕ Anular venta</button>
+                      )}
                     </div>
+                    {x.status === "completed" && x.items.length + (x.items[0]?.quantity || 0) > 2 && (
+                      <p className="sl-hint">Para sacar un solo producto, tocá <b>Anular</b> al lado de ese producto.</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1175,7 +1211,12 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
 
       {shareId && <ShareTicket saleId={shareId} onSent={(id) => setSentIds((x) => new Set(x).add(id))}
                                onClose={() => { setShareId(null); load(); }} />}
-      {voiding && (
+      {voiding && !isOwner && (
+        <Modal onClose={() => setVoiding(null)}>
+          <AdminUnlock section="Anular ventas" ownerOnly onCancel={() => setVoiding(null)} />
+        </Modal>
+      )}
+      {voiding && isOwner && (
         <Modal onClose={() => setVoiding(null)}>
           <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular venta #{voiding.id}</h3>
           <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>
@@ -1192,6 +1233,54 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
           </div>
         </Modal>
       )}
+      {itemVoid && !isOwner && (
+        <Modal onClose={() => setItemVoid(null)}>
+          <AdminUnlock section="Anular ventas" ownerOnly onCancel={() => setItemVoid(null)} />
+        </Modal>
+      )}
+      {itemVoid && isOwner && (() => {
+        const { sale, item } = itemVoid;
+        const q = Number(itemQty);
+        const qOk = Number.isInteger(q) && q >= 1 && q <= item.quantity;
+        const all = sale.items.length === 1 && q === item.quantity;
+        return (
+          <Modal onClose={() => setItemVoid(null)}>
+            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular producto de la venta #{sale.id}</h3>
+            <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{item.name}</p>
+            <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>En la venta: {item.quantity} × {fmt(item.unit_price)}</p>
+            {item.quantity > 1 && (
+              <>
+                <label style={label}>¿CUÁNTAS UNIDADES SE ANULAN?</label>
+                <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+                  <input value={itemQty} onChange={(e) => setItemQty(e.target.value.replace(/\D/g, ""))} inputMode="numeric" autoFocus
+                    placeholder={`1 a ${item.quantity}`} style={{ ...inp, flex: 1 }} />
+                  <button onClick={() => setItemQty(String(item.quantity))} style={{ ...btn("gray"), whiteSpace: "nowrap" }}>Todas ({item.quantity})</button>
+                </div>
+              </>
+            )}
+            <label style={label}>MOTIVO</label>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus={item.quantity === 1}
+              onKeyDown={(e) => { if (e.key === "Enter" && qOk && reason.trim() && !busy) doItemVoid(); }}
+              placeholder="Ej: lo devolvió / se cargó de más" style={inp} />
+            {qOk && (
+              <p style={{ fontSize: 13, marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "#fef2f2", color: "#991b1b" }}>
+                {all
+                  ? <>Es el único producto de la venta: <b>se anula la venta entera</b> ({fmt(sale.total)}).</>
+                  : <>Vuelven <b>{q}</b> {q === 1 ? "unidad" : "unidades"} al stock y se devuelven <b>{fmt(itemRefund(sale, item.unit_price, q))}</b>.
+                      La venta queda en <b>{fmt(Math.max(0, sale.total - itemRefund(sale, item.unit_price, q)))}</b>.</>}
+              </p>
+            )}
+            {err && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>{err}</p>}
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button onClick={() => setItemVoid(null)} style={{ ...btn("gray"), flex: 1 }}>Cancelar</button>
+              <button onClick={doItemVoid} disabled={busy || !qOk || !reason.trim()}
+                style={{ ...btn("red"), flex: 1, opacity: busy || !qOk || !reason.trim() ? .5 : 1 }}>
+                {busy ? "Anulando…" : "Anular producto"}
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }
@@ -1446,11 +1535,16 @@ export const POS_CSS = `
   .sl-print2{display:flex;gap:8px;flex-wrap:wrap;padding-top:8px}
   .sl-print2 button{padding:7px 12px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;color:#344054}
   .sl-print2 button:hover{border-color:#1c5799;color:#0f4c8a}
+  .sl-print2 button.red{color:#b91c1c;border-color:#fecaca;background:#fef2f2}
+  .sl-print2 button.red:hover{border-color:#ef4444;color:#991b1b}
+  .sl-xitem{padding:2px 8px;border-radius:6px;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;justify-self:end}
+  .sl-xitem:hover{background:#fef2f2;border-color:#ef4444}
+  .sl-hint{font-size:11.5px;color:#98a2b3;margin-top:2px}
   .sl-acts .sl-wa.sent{background:#f2f4f7;border-color:#d0d5dd;color:#16a34a;cursor:default;opacity:1}
   .sl-acts .red{background:#fef2f2;border-color:#fecaca;color:#dc2626}
   .sl-chev{color:#98a2b3;font-size:12px;width:12px;text-align:center}
   .sl-detail{padding:4px 12px 12px 170px;display:grid;gap:4px}
-  .sl-line{display:grid;grid-template-columns:minmax(0,1fr) 140px 104px;gap:10px;font-size:13px}
+  .sl-line{display:grid;grid-template-columns:minmax(0,1fr) 140px 104px 64px;gap:10px;font-size:13px;align-items:center}
   .sl-line b{text-align:right;white-space:nowrap}
   @media(max-width:900px){
     .sl-th{display:none}
@@ -1459,7 +1553,7 @@ export const POS_CSS = `
     .sl-row > :nth-child(5){display:none}
     .sl-acts{grid-column:1 / -1;order:6;justify-content:flex-start}
     .sl-detail{padding-left:12px}
-    .sl-line{grid-template-columns:minmax(0,1fr) auto auto}
+    .sl-line{grid-template-columns:minmax(0,1fr) auto auto auto}
   }
   /* Tabla de la venta actual: compacta, para ver muchos productos */
   .cart-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #eef0f3}

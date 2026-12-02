@@ -5,6 +5,8 @@
 //   supplier_id?, invoice_number?, invoice_date?, total?, ai_raw?, notes?,
 //   iva_pct?: 21          → se suma al costo (para facturas A, que vienen sin IVA)
 //   prices: { mode: "keep" | "pct", retail_pct?, wholesale_pct? },
+//   transport?: 15000     → lo que costó el transporte / envío (en pesos)
+//   transport_in_cost?: true → repartirlo en el costo de los artículos (según lo que vale cada renglón)
 //   close_orders?: true   → marca como recibidos los pedidos enviados a ese proveedor
 //   lines: [{ raw_description, quantity, unit_cost,
 //             product_id?                                   → artículo existente
@@ -28,7 +30,9 @@ export async function GET(req: NextRequest) {
               s.name AS supplier_name,
               (SELECT COUNT(*)::int FROM purchase_invoice_items WHERE invoice_id = pi.id) AS lines,
               (SELECT COALESCE(SUM(quantity), 0)::int FROM purchase_invoice_items WHERE invoice_id = pi.id) AS units,
-              (SELECT COALESCE(SUM(quantity * unit_cost), 0)::float FROM purchase_invoice_items WHERE invoice_id = pi.id) AS cost_total
+              pi.transport_cost::float AS transport_cost, pi.transport_in_cost,
+              (SELECT COALESCE(SUM(quantity * unit_cost), 0)::float FROM purchase_invoice_items WHERE invoice_id = pi.id)
+                + CASE WHEN pi.transport_in_cost THEN 0 ELSE pi.transport_cost::float END AS cost_total
        FROM purchase_invoices pi LEFT JOIN suppliers s ON s.id = pi.supplier_id
        WHERE pi.status = 'confirmed'
        ORDER BY pi.confirmed_at DESC LIMIT 50`
@@ -80,6 +84,18 @@ export async function POST(req: NextRequest) {
       };
     });
 
+    // Transporte: si se reparte, cada costo sube en la misma proporción
+    // (un renglón que vale el 20% de la compra se lleva el 20% del transporte)
+    const transport = b.transport === undefined || b.transport === null || b.transport === "" ? 0 : Number(b.transport);
+    if (!Number.isFinite(transport) || transport < 0 || transport > 100_000_000) throw new PosError("Monto de transporte inválido");
+    const transportInCost = transport > 0 && b.transport_in_cost === true;
+    if (transportInCost) {
+      const base = lines.reduce((s: number, l: any) => s + (l.unitCost || 0) * l.quantity, 0);
+      if (!(base > 0)) throw new PosError("Para repartir el transporte, los artículos tienen que tener costo");
+      const f = 1 + transport / base;
+      for (const l of lines) if (l.unitCost) l.unitCost = Math.round(l.unitCost * f * 100) / 100;
+    }
+
     const who = getAdmin(req)?.name || null;
 
     const result = await withTransaction(async (db) => {
@@ -88,11 +104,12 @@ export async function POST(req: NextRequest) {
         if (!s) throw new PosError("El proveedor no existe", 404);
       }
       const { rows: [inv] } = await db.query(
-        `INSERT INTO purchase_invoices (supplier_id, invoice_number, invoice_date, total, status, ai_raw, notes, confirmed_at)
-         VALUES ($1, $2, $3, $4, 'confirmed', $5, $6, NOW()) RETURNING id`,
+        `INSERT INTO purchase_invoices (supplier_id, invoice_number, invoice_date, total, status, ai_raw, notes, confirmed_at, transport_cost, transport_in_cost)
+         VALUES ($1, $2, $3, $4, 'confirmed', $5, $6, NOW(), $7, $8) RETURNING id`,
         [supplierId, b.invoice_number ? String(b.invoice_number).slice(0, 60) : null, date,
          Number.isFinite(Number(b.total)) && b.total !== null && b.total !== "" ? Number(b.total) : null,
-         rawJson, [who ? `Cargó: ${who}` : null, b.notes ? String(b.notes).slice(0, 500) : null].filter(Boolean).join(" · ") || null]
+         rawJson, [who ? `Cargó: ${who}` : null, b.notes ? String(b.notes).slice(0, 500) : null].filter(Boolean).join(" · ") || null,
+         Math.round(transport * 100) / 100, transportInCost]
       );
 
       let created = 0, updated = 0, units = 0;
