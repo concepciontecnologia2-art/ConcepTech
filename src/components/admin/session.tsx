@@ -4,7 +4,7 @@
 // • user  → quién inició sesión en esta compu (admin o vendedor)
 // • admin → acceso de administrador desbloqueado (Caja, Contabilidad,
 //           modificar artículos, Tienda web, Usuarios). Se pide usuario y
-//           contraseña de un administrador y se bloquea solo al salir.
+//           contraseña de un administrador; queda abierto hasta tocar "Bloquear".
 // Lo carga src/app/admin/layout.tsx
 // ═══════════════════════════════════════════════════════════════════
 import { createContext, useContext, useState } from "react";
@@ -102,7 +102,7 @@ export function AdminUnlock({ section, onCancel, ownerOnly }: { section: string;
             Cancelar
           </button>
         )}
-        <p style={{ fontSize: 11, color: "#9ca3af", textAlign: "center" }}>Se vuelve a bloquear sola al salir de esta sección.</p>
+        <p style={{ fontSize: 11, color: "#9ca3af", textAlign: "center" }}>Queda abierto en todas las secciones hasta tocar “Bloquear” arriba.</p>
       </div>
     </div>
   );

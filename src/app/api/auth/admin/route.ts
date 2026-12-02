@@ -1,6 +1,6 @@
 // Acceso de administrador (se pide al entrar a Caja, Contabilidad, Usuarios,
 // Tienda web o para modificar artículos)
-// POST   { username, password, scope? } → desbloquea por 30 min (tiene que ser un administrador)
+// POST   { username, password, scope? } → desbloquea hasta "Bloquear" / "Salir" (tiene que ser un administrador)
 //        scope "owner" → Caja, Contabilidad y Usuarios: solo acepta la clave del DUEÑO
 //        (OWNER_USERNAME / OWNER_PASSWORD_HASH), que es distinta a la del ingreso.
 // DELETE → vuelve a bloquear (se llama solo al salir de esas secciones)

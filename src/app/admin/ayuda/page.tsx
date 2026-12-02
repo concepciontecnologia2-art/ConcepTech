@@ -25,7 +25,7 @@ const GUIA: Seccion[] = [
         "Sin candado: cualquier usuario puede entrar (Ventas, Clientes, Proveedores, Saphirus).",
         "Candado + \"Administrador\": pide usuario y contraseña de administrador (Tienda web, Compras y modificar Artículos).",
         "En Caja, Contabilidad y Usuarios pide la clave principal (la del dueño).",
-        "Al salir de esa sección se vuelve a bloquear sola. También podés tocar \"Bloquear\" arriba a la derecha.",
+        "Queda abierto en todas las secciones hasta que toques \"Bloquear\" arriba a la derecha (o \"Salir\").",
       ]},
       { q: "Los números de colores en el menú", pasos: [
         "Avisan cosas pendientes: pedidos web sin confirmar, artículos para reponer, artículos sin foto.",

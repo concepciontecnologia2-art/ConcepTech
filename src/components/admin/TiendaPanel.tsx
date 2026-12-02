@@ -858,7 +858,11 @@ ${lines}
                         onClick={()=>patchProduct(p.id,{available:!p.available})}><i/></button>
                     </span>
                     <span className="tp-pacts">
-                      <button className="tp-btn sm" onClick={()=>openEditForm(p)}>Editar</button>
+                      <button className="tp-btn sm tp-pedit" onClick={()=>openEditForm(p)}>Editar</button>
+                      <button type="button" className="tp-pdel" title={`Eliminar ${p.name}`} aria-label={`Eliminar ${p.name}`}
+                        onClick={()=>deleteProduct(p.id)}>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                      </button>
                     </span>
                   </div>
                 );
@@ -1110,7 +1114,7 @@ const CSS = `
 .tp-chip.on em{color:#cffafe}
 
 /* Lista de artículos */
-.tp-prow{display:grid;grid-template-columns:34px minmax(0,1fr) 110px 110px 104px 76px 82px;align-items:center;gap:10px;padding:4px 14px;border-top:1px solid #f1f3f5}
+.tp-prow{display:grid;grid-template-columns:34px minmax(0,1fr) 110px 110px 104px 76px 112px;align-items:center;gap:10px;padding:4px 14px;border-top:1px solid #f1f3f5}
 /* Lista compacta (pedido del cliente: que entren más artículos a la vista) */
 .tp-prow .tp-pthumb .tp-img,.tp-prow .tp-pthumb .tp-noimg{width:34px!important;height:34px!important;border-radius:7px}
 .tp-prow .tp-pthumb .tp-noimg svg{width:14px;height:14px}
@@ -1139,7 +1143,9 @@ const CSS = `
 .tp-toggle i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .2s}
 .tp-toggle.on{background:#10b981}
 .tp-toggle.on i{left:19px}
-.tp-pacts{display:flex;justify-content:flex-end}
+.tp-pacts{display:flex;justify-content:flex-end;align-items:center;gap:6px}
+.tp-pdel{display:inline-flex;align-items:center;justify-content:center;width:30px;height:28px;border-radius:7px;border:1px solid #fecaca;background:#fff;color:#dc2626;cursor:pointer;flex:none}
+.tp-pdel:hover{background:#fef2f2;border-color:#ef4444}
 .tp-foot{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px}
 .tp-foot>span{font-size:12px;color:#6b7280}
 .tp-loadmore:disabled{opacity:.6;cursor:default}
@@ -1275,7 +1281,7 @@ const CSS = `
   .tp-actions .tp-btn.primary{flex-basis:100%}
   .tp-select{min-width:0;flex:1 1 100%}
   .tp-phead,.tp-ohead{display:none}
-  .tp-prow{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"img name name" "img ret wh" "stk stk web";gap:3px 10px;padding:7px 12px}
+  .tp-prow{grid-template-columns:40px minmax(0,1fr) auto auto;grid-template-areas:"img name name del" "img ret wh wh" "stk stk web web";gap:3px 10px;padding:7px 12px}
   .tp-pthumb{grid-area:img}.tp-prow .tp-pthumb .tp-img,.tp-prow .tp-pthumb .tp-noimg{width:40px!important;height:40px!important}
   .tp-pname{grid-area:name}
   .tp-pname b{white-space:normal}
@@ -1286,7 +1292,9 @@ const CSS = `
   .tp-stock::before{content:"Stock";font-size:12px;color:#6b7280;font-weight:600}
   .tp-web{grid-area:web;display:flex;align-items:center;justify-content:flex-end;gap:6px}
   .tp-web::before{content:"En la web";font-size:12px;color:#6b7280;font-weight:600}
-  .tp-pacts{display:none}
+  .tp-pacts{grid-area:del;align-self:start}
+  .tp-pedit{display:none!important}
+  .tp-pdel{width:38px;height:36px}
   .tp-orow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"cli total" "tags id";gap:4px 10px;padding:12px 14px}
   .tp-ocli{grid-area:cli}.tp-ototal{grid-area:total}.tp-otags{grid-area:tags}.tp-oid{grid-area:id;text-align:right;flex-direction:row;gap:6px;justify-content:flex-end;align-items:center}
   .tp-chev{display:none}

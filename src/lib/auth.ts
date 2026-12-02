@@ -25,9 +25,9 @@ const SESSION_HOURS = 12;
 
 // Acceso de administrador: además de la sesión normal, Caja, Contabilidad,
 // modificar artículos, Tienda web y Usuarios piden usuario y contraseña de un
-// administrador. Ese permiso dura ADMIN_MINUTES o hasta que se sale de la sección.
+// administrador. Ese permiso queda abierto hasta tocar "Bloquear" o "Salir" (máximo ADMIN_MINUTES, lo mismo que la sesión).
 export const ADMIN_COOKIE = "ct_elev";
-export const ADMIN_MINUTES = 30;
+export const ADMIN_MINUTES = SESSION_HOURS * 60;
 
 function secret(): string | null {
   const s = process.env.SESSION_SECRET || "";

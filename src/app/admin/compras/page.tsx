@@ -100,7 +100,10 @@ const CSS = `
   @keyframes cpspin{to{transform:rotate(360deg)}}
 
   .cp-lines{display:flex;flex-direction:column}
-  .cp-line{display:grid;grid-template-columns:minmax(0,2.2fr) 80px 120px minmax(0,2.4fr) 34px;gap:10px;align-items:start;padding:12px 0;border-bottom:1px solid #f2f4f7}
+  .cp-line{display:grid;grid-template-columns:minmax(0,2.2fr) 80px 120px minmax(0,2.4fr) 34px;gap:10px;align-items:start;padding:12px 10px;border-bottom:2px solid #cbd5e1}
+  /* renglones alternados + línea marcada: se distingue bien dónde empieza cada producto */
+  .cp-line:nth-child(odd){background:#f1f5f9}
+  .cp-line:hover{background:#e8f1fb}
   .cp-line-h{font-size:11px;font-weight:700;color:#98a2b3;text-transform:uppercase;padding-bottom:6px;border-bottom:1px solid #eaecf0}
   .cp-mlab{display:none}
   .cp-tr-add{justify-self:start;font-size:13px}
@@ -131,7 +134,9 @@ const CSS = `
   .cp-hist td{padding:9px 8px;border-bottom:1px solid #f2f4f7}
   .cp-hist .n{text-align:right;white-space:nowrap}
   @media(max-width:820px){
-    .cp-line{grid-template-columns:90px minmax(0,1fr) 34px;grid-template-areas:"desc desc x" "qty cost cost" "pick pick pick";gap:8px 10px}
+    .cp-line{grid-template-columns:90px minmax(0,1fr) 34px;grid-template-areas:"desc desc x" "qty cost cost" "pick pick pick";gap:8px 10px;
+      border:2px solid #cbd5e1;border-radius:12px;margin-bottom:10px;padding:12px;background:#fff}
+    .cp-line:nth-child(odd){background:#f8fafc}
     .cp-c-desc{grid-area:desc}
     .cp-c-qty{grid-area:qty}
     .cp-c-cost{grid-area:cost}

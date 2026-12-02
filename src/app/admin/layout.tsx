@@ -10,7 +10,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { visibleSections, sectionOf, keepsAdmin } from "@/lib/sections";
+import { visibleSections, sectionOf } from "@/lib/sections";
 import { AdminUserContext, SectionIcon, AdminUnlock, type AdminUser, type AdminAccess } from "@/components/admin/session";
 import PasswordInput from "@/components/PasswordInput";
 import { ConfigContext } from "@/components/admin/useConfig";
@@ -263,14 +263,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     fetch("/api/auth/admin", { method: "DELETE", credentials: "include" }).catch(() => {});
   }, []);
 
-  // Al salir de Caja / Contabilidad / Artículos / etc. se bloquea solo
-  const prevPath = useRef<string | null>(null);
-  useEffect(() => {
-    if (prevPath.current && keepsAdmin(prevPath.current) && !keepsAdmin(pathname) && admin) lock();
-    prevPath.current = pathname;
-  }, [pathname, admin, lock]);
-
-  // Vencimiento (30 min)
+  // El acceso queda abierto al pasar de una sección a otra: se cierra solo con "Bloquear" o "Salir"
+  // Vencimiento (el mismo que la sesión)
   useEffect(() => {
     if (!admin) return;
     const t = setInterval(() => { if (Date.now() >= admin.expiresAt) setAdmin(null); }, 15000);
