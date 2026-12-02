@@ -51,7 +51,7 @@ const money = (n: number) =>
   "$ " + new Intl.NumberFormat("es-AR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n || 0);
 
 // Ancho imprimible: 80 mm → 72 mm · 58 mm → 48 mm. Letra: chica / normal / grande.
-const FONT = { chica: 11, normal: 12, grande: 14 } as const;
+const FONT = { chica: 12, normal: 13, grande: 15 } as const;
 // Tamaño de la hoja = ancho del rollo × alto del ticket (medido en pantalla).
 // Así Chrome no usa A4: en la térmica sale del largo justo y en PDF queda del tamaño del ticket.
 const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
@@ -62,19 +62,21 @@ const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
 
 const CSS = `
   @page { size: __PAGE__; margin: 0; }
-  html, body { background: #fff !important; color: #000 !important; overflow: visible !important; }
-  .tk { width: __INNER__; margin: 0 auto; padding: 1mm 0 2mm; font-family: "Courier New", ui-monospace, monospace; font-size: __FS__; line-height: 1.22; color: #000; }
-  .tk * { color: #000; }
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; overflow: visible !important; }
+  /* Letra negra y gruesa: en las térmicas, una letra fina (Courier) sale gris y cortada */
+  .tk { width: __INNER__; margin: 0 auto; padding: 1mm 0 2mm; font-family: Arial, Helvetica, sans-serif; font-size: __FS__; font-weight: 700;
+        line-height: 1.15; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; }
+  .tk * { color: #000 !important; }
   .c { text-align: center; }
-  .b { font-weight: 700; }
-  .name { font-size: __FSN__; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
-  .hr { border-top: 1px dashed #000; margin: 4px 0; }
+  .b { font-weight: 900; }
+  .name { font-size: __FSN__; font-weight: 900; letter-spacing: .02em; text-transform: uppercase; }
+  .hr { border-top: 2px dashed #000; margin: 3px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
   .row > span:last-child { white-space: nowrap; text-align: right; }
-  .item { margin: 2px 0; }
+  .item { margin: 1px 0; }
   .item-name { word-break: break-word; }
   .small { font-size: __FSS__; }
-  .total { font-size: __FST__; font-weight: 800; }
+  .total { font-size: __FST__; font-weight: 900; }
   .void { border: 2px solid #000; text-align: center; font-weight: 800; font-size: 15px; padding: 4px; margin: 6px 0; }
   .screen-bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-family: system-ui, sans-serif; }
   .screen-bar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #00B4D8; background: #00B4D8; color: #fff !important; font-weight: 700; cursor: pointer; font-size: 14px; }
@@ -176,8 +178,7 @@ export default function TicketPage() {
             <div className="c">
               <div className="name">{b.name}</div>
               {b.header && <div className="small" style={{ whiteSpace: "pre-line" }}>{b.header}</div>}
-              {b.address && <div className="small">{b.address}</div>}
-              {b.phone && <div>Tel: {b.phone}</div>}
+              {(b.address || b.phone) && <div className="small">{[b.address, b.phone && `Tel: ${b.phone}`].filter(Boolean).join(" · ")}</div>}
               {b.cuit && <div className="small">CUIT: {b.cuit}</div>}
             </div>
             <div className="hr" />
@@ -185,7 +186,7 @@ export default function TicketPage() {
             {pr.copies > 1 && !publicView && <div className="c small b">{copia === 0 ? "ORIGINAL" : `COPIA ${copia}`}</div>}
             <div className="row" style={{ flexWrap: "wrap" }}><span className="b" style={{ whiteSpace: "nowrap" }}>Ticket N° {String(s.id).padStart(6, "0")}</span><span>{date} {time}</span></div>
             {varias && <div className="part">BOLETA {pi + 1} DE {partes.length}</div>}
-            <div>Cliente: {s.customer_name ? `${s.customer_name}${s.customer_doc ? ` (${s.customer_doc})` : ""}` : "Consumidor final"}</div>
+            {s.customer_name && <div>Cliente: {`${s.customer_name}${s.customer_doc ? ` (${s.customer_doc})` : ""}`}</div>}
             {s.customer_name && s.customer_address && <div>Dirección: {s.customer_address}</div>}
             {(s.seller_name || s.price_list === "wholesale") && (
               <div>{[s.seller_name && `Atendió: ${s.seller_name}`, s.price_list === "wholesale" && "Mayorista"].filter(Boolean).join(" · ")}</div>
@@ -194,10 +195,15 @@ export default function TicketPage() {
             <div className="hr" />
 
             {items.map((it, i) => (
-              <div key={i} className="item">
-                <div className="item-name">{it.name}</div>
-                <div className="row"><span>{it.quantity} x {money(it.unit_price)}</span><span>{money(it.subtotal)}</span></div>
-              </div>
+              // 1 unidad → un solo renglón (nombre y precio); varias → abajo "2 x $ precio"
+              it.quantity === 1 ? (
+                <div key={i} className="item row"><span className="item-name">{it.name}</span><span>{money(it.subtotal)}</span></div>
+              ) : (
+                <div key={i} className="item">
+                  <div className="item-name">{it.name}</div>
+                  <div className="row"><span>&nbsp;&nbsp;{it.quantity} x {money(it.unit_price)}</span><span>{money(it.subtotal)}</span></div>
+                </div>
+              )
             ))}
 
             <div className="hr" />
@@ -221,14 +227,14 @@ export default function TicketPage() {
                     <div className="row"><span>{discountLabel(s.subtotal, s.discount)}</span><span>- {money(s.discount)}</span></div>
                   </>
                 )}
-                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}{!varias && <span className="small" style={{ fontWeight: 400 }}> ({units} art.)</span>}</span><span>{money(s.total)}</span></div>
+                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}{!varias && <span className="small"> ({units} art.)</span>}</span><span>{money(s.total)}</span></div>
                 {s.payments.map((p, i) => (
                   <div key={i} className="row"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
                 ))}
                 <div className="hr" />
                 <div className="c">
-                  <div className="b" style={{ whiteSpace: "pre-line" }}>{b.footer}</div>
-                  <div className="small">Comprobante no válido como factura</div>
+                  {b.footer && <div className="b" style={{ whiteSpace: "pre-line" }}>{b.footer}</div>}
+                  <div className="small">No válido como factura</div>
                 </div>
               </>
             )}
