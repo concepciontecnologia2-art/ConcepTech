@@ -13,7 +13,6 @@ import { toWhatsApp, fmtPhone } from "@/lib/phone";
 import { ticketPdf } from "@/lib/ticketPdf";
 import { discountLabel } from "@/lib/descuento";
 import { Slot } from "@/components/Slot";
-import { AdminUnlock, useAdminAccess } from "@/components/admin/session";
 
 export const fmt = (n: number) => {
   const v = n || 0;
@@ -1055,8 +1054,6 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
   // Anular un producto de una venta ya hecha
   const [itemVoid, setItemVoid] = useState<{ sale: Sale; item: Sale["items"][number] } | null>(null);
   const [itemQty, setItemQty] = useState("1");
-  // Anular es solo del dueño: si no está el "Modo dueño", la ventana pide la contraseña primero
-  const isOwner = !!useAdminAccess()?.admin?.owner;
 
   const load = useCallback(() => {
     api("/api/pos/sales").then(setSales).catch(() => {}).finally(() => setLoading(false));
@@ -1181,8 +1178,8 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                         <span>{i.name}</span>
                         <span className="sl-muted">{i.quantity} × {fmt(i.unit_price)}</span>
                         <b>{fmt(i.subtotal)}</b>
-                        {x.status === "completed" && i.id && x.items.length + i.quantity > 2 ? (
-                          <button className="sl-xitem" onClick={() => openItemVoid(x, i)} title="Sacar este producto de la venta">Anular</button>
+                        {x.status === "completed" && i.id ? (
+                          <button className="sl-xitem" onClick={() => openItemVoid(x, i)} title="Sacar este producto de la venta">✕ Anular</button>
                         ) : <span />}
                       </div>
                     ))}
@@ -1198,7 +1195,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                         <button className="red" onClick={() => { setVoiding(x); setReason(""); setErr(""); }}>✕ Anular venta</button>
                       )}
                     </div>
-                    {x.status === "completed" && x.items.length + (x.items[0]?.quantity || 0) > 2 && (
+                    {x.status === "completed" && (
                       <p className="sl-hint">Para sacar un solo producto, tocá <b>Anular</b> al lado de ese producto.</p>
                     )}
                   </div>
@@ -1211,12 +1208,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
 
       {shareId && <ShareTicket saleId={shareId} onSent={(id) => setSentIds((x) => new Set(x).add(id))}
                                onClose={() => { setShareId(null); load(); }} />}
-      {voiding && !isOwner && (
-        <Modal onClose={() => setVoiding(null)}>
-          <AdminUnlock section="Anular ventas" ownerOnly onCancel={() => setVoiding(null)} />
-        </Modal>
-      )}
-      {voiding && isOwner && (
+      {voiding && (
         <Modal onClose={() => setVoiding(null)}>
           <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular venta #{voiding.id}</h3>
           <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>
@@ -1233,12 +1225,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
           </div>
         </Modal>
       )}
-      {itemVoid && !isOwner && (
-        <Modal onClose={() => setItemVoid(null)}>
-          <AdminUnlock section="Anular ventas" ownerOnly onCancel={() => setItemVoid(null)} />
-        </Modal>
-      )}
-      {itemVoid && isOwner && (() => {
+      {itemVoid && (() => {
         const { sale, item } = itemVoid;
         const q = Number(itemQty);
         const qOk = Number.isInteger(q) && q >= 1 && q <= item.quantity;
@@ -1544,7 +1531,7 @@ export const POS_CSS = `
   .sl-acts .red{background:#fef2f2;border-color:#fecaca;color:#dc2626}
   .sl-chev{color:#98a2b3;font-size:12px;width:12px;text-align:center}
   .sl-detail{padding:4px 12px 12px 170px;display:grid;gap:4px}
-  .sl-line{display:grid;grid-template-columns:minmax(0,1fr) 140px 104px 64px;gap:10px;font-size:13px;align-items:center}
+  .sl-line{display:grid;grid-template-columns:minmax(0,1fr) 140px 104px 78px;gap:10px;font-size:13px;align-items:center}
   .sl-line b{text-align:right;white-space:nowrap}
   @media(max-width:900px){
     .sl-th{display:none}

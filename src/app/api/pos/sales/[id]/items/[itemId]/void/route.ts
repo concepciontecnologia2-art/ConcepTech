@@ -5,7 +5,7 @@
 // • Se descuenta lo devuelto de los pagos: primero lo que quedó a cuenta, después efectivo y después transferencia.
 // • Si no le quedan productos, la venta queda anulada entera.
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner, errorResponse, withTransaction, PosError } from "@/lib/pos";
+import { requireUser, errorResponse, withTransaction, PosError } from "@/lib/pos";
 export const dynamic = "force-dynamic";
 
 type P = { params: Promise<{ id: string; itemId: string }> };
@@ -13,7 +13,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const PAY_ORDER: Record<string, number> = { account: 0, cash: 1, transfer: 2 };
 
 export async function POST(req: NextRequest, { params }: P) {
-  const unauth = requireOwner(req); if (unauth) return unauth;
+  const unauth = requireUser(req); if (unauth) return unauth;
   try {
     const { id, itemId } = await params;
     const saleId = Number(id), lineId = Number(itemId);

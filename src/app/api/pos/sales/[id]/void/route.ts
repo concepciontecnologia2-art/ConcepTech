@@ -1,13 +1,13 @@
 // POST → anular una venta de la caja abierta { reason }
 // Devuelve el stock y la venta deja de contar en el arqueo.
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner, errorResponse, withTransaction, PosError } from "@/lib/pos";
+import { requireUser, errorResponse, withTransaction, PosError } from "@/lib/pos";
 export const dynamic = "force-dynamic";
 
 type P = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: P) {
-  const unauth = requireOwner(req); if (unauth) return unauth;
+  const unauth = requireUser(req); if (unauth) return unauth;
   try {
     const { id } = await params;
     const saleId = Number(id);
