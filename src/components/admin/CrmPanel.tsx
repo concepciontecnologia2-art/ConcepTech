@@ -716,6 +716,8 @@ function Crm({ tab }: { tab: Tab }) {
   const [type, setType] = useState<"" | "retail" | "wholesale">("");
   const [inactive, setInactive] = useState(false);
   const [customers, setCustomers] = useState<CustomerRow[] | null>(null);
+  const [custMore, setCustMore] = useState(false);       // hay más clientes para "Ver más"
+  const [custLoading, setCustLoading] = useState(false);
   const [suppliers, setSuppliers] = useState<SupplierRow[] | null>(null);
   const [sel, setSel] = useState<Selected>(null);
   const [creating, setCreating] = useState(false);
@@ -748,8 +750,10 @@ function Crm({ tab }: { tab: Tab }) {
       if (inactive) p.set("estado", "inactivos");
       if (tab === "clientes") {
         if (type) p.set("type", type);
+        // Se traen de a CUST_PAGE (los últimos que compraron primero); el resto con "Ver más"
+        p.set("offset", "0");
         const rows = await api(`/api/crm/customers?${p}`);
-        if (my === reqId.current) setCustomers(rows);
+        if (my === reqId.current) { setCustomers(rows); setCustMore(rows.length >= CUST_PAGE); }
       } else {
         const rows = await api(`/api/crm/suppliers?${p}`);
         if (my === reqId.current) setSuppliers(rows);
@@ -759,6 +763,21 @@ function Crm({ tab }: { tab: Tab }) {
   }, [tab, q, type, inactive]);
 
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+
+  const moreCustomers = async () => {
+    if (!customers || custLoading) return;
+    const my = reqId.current;
+    setCustLoading(true);
+    try {
+      const p = new URLSearchParams({ q, offset: String(customers.length) });
+      if (inactive) p.set("estado", "inactivos");
+      if (type) p.set("type", type);
+      const rows: CustomerRow[] = await api(`/api/crm/customers?${p}`);
+      if (my !== reqId.current) return;
+      setCustomers((prev) => { const seen = new Set((prev || []).map((c) => c.id)); return [...(prev || []), ...rows.filter((c) => !seen.has(c.id))]; });
+      setCustMore(rows.length >= CUST_PAGE);
+    } catch (e: any) { setErr(e.message); } finally { setCustLoading(false); }
+  };
 
   // Si otra compu cargó algo, se ve al volver a la pestaña
   useEffect(() => {
@@ -869,7 +888,13 @@ function Crm({ tab }: { tab: Tab }) {
               </button>
             ))}
           </div>
-          {rows && rows.length === 300 && <div style={{ fontSize: 12, color: "#888", marginTop: 8 }}>Se muestran los primeros 300. Usá el buscador para encontrar el resto.</div>}
+          {tab === "clientes" && customers && custMore && (
+            <button onClick={moreCustomers} disabled={custLoading}
+              style={{ display: "block", margin: "10px auto 0", padding: "9px 18px", borderRadius: 10, border: "1px solid #d0d5dd", background: "#fff", fontSize: 13.5, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" }}>
+              {custLoading ? "Cargando…" : `Ver más clientes (se muestran ${customers.length})`}
+            </button>
+          )}
+          {tab === "proveedores" && rows && rows.length === 300 && <div style={{ fontSize: 12, color: "#888", marginTop: 8 }}>Se muestran los primeros 300. Usá el buscador para encontrar el resto.</div>}
         </div>
 
         {/* Ficha: al costado en computadora, en ventana en celular */}
@@ -1013,6 +1038,8 @@ const CRM_CSS = `
   }
   @media(min-width:1440px){ .crm-grid.with-panel,.crm-grid{grid-template-columns:minmax(0,1fr) 500px} }
 `;
+
+const CUST_PAGE = 30;   // igual que CUSTOMERS_PAGE en /api/crm/customers
 
 export default function CrmPanel({ tab }: { tab: Tab }) {
   return (

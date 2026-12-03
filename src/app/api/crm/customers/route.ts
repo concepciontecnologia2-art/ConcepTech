@@ -8,6 +8,8 @@ import { requireUser, errorResponse } from "@/lib/pos";
 import { customerFields, checkCustomerDuplicates, likeTerm } from "@/lib/crm";
 export const dynamic = "force-dynamic";
 
+const CUSTOMERS_PAGE = 30;
+
 export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
@@ -42,6 +44,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(rows);
     }
 
+    // Listado por páginas: ?offset=0 trae los primeros CUSTOMERS_PAGE, "Ver más" pide el siguiente bloque
+    const offset = Math.max(0, Math.trunc(Number(sp.get("offset")) || 0));
+    const per = sp.has("offset") ? CUSTOMERS_PAGE : 300;
     const { rows } = await pool.query(
       `SELECT c.id, c.name, c.phone, c.email, c.dni_cuit, c.address, c.city, c.customer_type, c.active, c.created_at,
               COALESCE(st.purchases, 0)::int  AS purchases,
@@ -54,8 +59,8 @@ export async function GET(req: NextRequest) {
          GROUP BY customer_id
        ) st ON st.customer_id = c.id
        WHERE ${conds.join(" AND ")}
-       ORDER BY st.last_purchase DESC NULLS LAST, c.name
-       LIMIT 300`,
+       ORDER BY st.last_purchase DESC NULLS LAST, c.name, c.id
+       LIMIT ${per} OFFSET ${offset}`,
       params
     );
     return NextResponse.json(rows);

@@ -194,6 +194,34 @@ const CSS = `
     .ct-grid.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
     .ct-grid.wide{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
   }
+
+  /* ── Versión compacta: Patrimonio y Capital ocupan menos lugar al entrar ── */
+  .ct-pat,.ct-cap{padding:12px 16px;border-radius:14px}
+  .ct-cap{gap:8px}
+  .ct-pat .k,.ct-cap .k{font-size:10.5px}
+  .ct-pat-tot{font-size:clamp(22px,2.4vw,28px);line-height:1.15}
+  .ct-pat-grid{gap:8px;margin-top:8px}
+  .ct-cap-big{gap:8px}
+  .ct-cap-tot{padding:8px 12px;border-radius:10px}
+  .ct-cap-tot .v{font-size:clamp(16px,1.6vw,20px);margin-top:1px}
+  .ct-cap-tot .s{font-size:10.5px;margin-top:0}
+  .ct-cap-warn{font-size:11.5px}
+  .ct-cap-btn{padding:5px 10px;font-size:11.5px}
+  .ct-kpi.act{grid-column:auto}.ct-kpi.act .v{font-size:22px}
+  @media(max-width:699px){
+    /* en el celular: cada dato en un renglón (nombre a la izquierda, monto a la derecha) */
+    .ct-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:0 2px 2px}
+    .ct-chips::-webkit-scrollbar{display:none}
+    .ct-chip{white-space:nowrap;flex:none;padding:6px 10px;font-size:12.5px}
+    .ct-pat-grid,.ct-cap-big{grid-template-columns:minmax(0,1fr);gap:0;margin-top:6px}
+    .ct-cap-tot,.ct-cap-tot.main{display:flex;align-items:baseline;justify-content:space-between;gap:10px;background:none;border:0;border-top:1px solid rgba(255,255,255,.14);border-radius:0;padding:7px 0}
+    .ct-cap-tot .k{font-size:10.5px}
+    .ct-cap-tot .v{font-size:16px;margin:0}
+    .ct-cap-tot .s{display:none}
+    .ct-pat-tot{font-size:26px}
+    .ct-pat > div:first-child .s{display:none}
+    .ct-kpi.act .v{font-size:18px}
+  }
 `;
 
 function DayChart({ data }: { data: Data["byDay"] }) {

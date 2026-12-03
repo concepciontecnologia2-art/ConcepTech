@@ -26,11 +26,19 @@ type Draft = { qty: Record<number, number>; meta?: Record<number, { name: string
 
 const DRAFT_KEY = "ct_saphirus_draft";
 const PAGE = 15;
-const emptyDraft: Draft = { qty: {}, meta: {}, free: [], note: "", v: 2 };
+// v3: los de bulto ya NO entran solos al pedido; se eligen con "Agregar 12"
+const emptyDraft: Draft = { qty: {}, meta: {}, free: [], note: "", v: 3 };
 let seq = Date.now();
 
 const loadDraft = (): Draft => {
-  try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); if (d && typeof d === "object") return { ...emptyDraft, v: undefined, ...d }; } catch {}
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    if (d && typeof d === "object") {
+      // Pedido viejo (v2) con todos los de bulto puestos solos en 12: se saca eso y se dejan los renglones libres y la nota
+      if ((d.v ?? 0) < 3 && d.filled) return { ...emptyDraft, free: Array.isArray(d.free) ? d.free : [], note: typeof d.note === "string" ? d.note : "" };
+      return { ...emptyDraft, ...d, v: 3 };
+    }
+  } catch {}
   return emptyDraft;
 };
 const saveDraft = (d: Draft) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch {} };
@@ -101,23 +109,8 @@ export default function SaphirusPedido() {
   const supQ = supplier ? `supplier=${supplier.id}&` : "";
   const metaOf = (p: Lite) => ({ name: p.name, sku: p.sku });
 
-  // Textil, Aerosol y Varilla arrancan ya con 12 (un bulto) adentro del pedido.
-  // Se pide a la base solo la lista liviana (id y nombre) de esos productos, una vez por pedido.
-  // Si uno se pone en 0, queda en 0. Los que ya están en camino no se agregan.
-  // Al enviar el pedido el borrador se limpia y en el siguiente vuelven a arrancar en 12.
-  useEffect(() => {
-    if (!data || draft.filled) return;
-    let alive = true;
-    api(`/api/saphirus?${supQ}lite=bulto`).then((r: { items: Lite[] }) => {
-      if (!alive) return;
-      update((d) => {
-        const qty = { ...d.qty }, meta = { ...(d.meta || {}) };
-        for (const p of r.items) if (!(p.id in qty)) { qty[p.id] = saphirusSuggested(p.name, orderQty); meta[p.id] = metaOf(p); }
-        return { ...d, qty, meta, filled: true };
-      });
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [data, draft.filled]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Textil, Aerosol y Varilla se piden de a 12 (un bulto), pero NO entran solos al pedido:
+  // cada producto se elige con "Agregar 12" y recién ahí va al mensaje.
 
   // Pedidos guardados en la compu desde antes: se completan los nombres que falten
   // (y se sacan los productos que ya no existen). Solo se piden esos ids.
@@ -156,7 +149,6 @@ export default function SaphirusPedido() {
   const setQty = (p: Lite, q: number) => update((d) => {
     const qty = { ...d.qty }, meta = { ...(d.meta || {}) };
     if (q > 0) { qty[p.id] = Math.min(9999, q); meta[p.id] = metaOf(p); }
-    else if (saphirusBulto(p.name)) qty[p.id] = 0;   // queda en 0 (no se vuelve a poner 12 solo)
     else { delete qty[p.id]; delete meta[p.id]; }
     return { ...d, qty, meta };
   });
@@ -287,11 +279,16 @@ export default function SaphirusPedido() {
                       {p.pending_sent_at && <span className="sp-stock" style={{ background: "#eef2ff", color: "#4338ca" }}>Pedido {p.pending_qty} · {fmtDateTime(p.pending_sent_at)}</span>}
                     </div>
                   </div>
-                  <div className="sp-step">
-                    <button onClick={() => setQty(p, stepDown(q, p.name))} disabled={!q} aria-label={saphirusBulto(p.name) ? "Un bulto menos" : "Menos"}>−</button>
-                    <input inputMode="numeric" value={q || ""} placeholder="0" onChange={(e) => setQty(p, Math.round(Number(e.target.value.replace(/\D/g, "")) || 0))} />
-                    <button onClick={() => setQty(p, stepUp(q, p.name))} aria-label={saphirusBulto(p.name) ? "Un bulto más (12)" : "Más"}>+</button>
-                  </div>
+                  {!q ? (
+                    // Todavía no está en el pedido: se agrega con la cantidad sugerida (12 los de bulto)
+                    <button className="sp-add" onClick={() => setQty(p, saphirusSuggested(p.name, orderQty))}>＋ Agregar {saphirusSuggested(p.name, orderQty)}</button>
+                  ) : (
+                    <div className="sp-step">
+                      <button onClick={() => setQty(p, stepDown(q, p.name))} aria-label={saphirusBulto(p.name) ? "Un bulto menos" : "Menos"}>−</button>
+                      <input inputMode="numeric" value={q || ""} placeholder="0" onChange={(e) => setQty(p, Math.round(Number(e.target.value.replace(/\D/g, "")) || 0))} />
+                      <button onClick={() => setQty(p, stepUp(q, p.name))} aria-label={saphirusBulto(p.name) ? "Un bulto más (12)" : "Más"}>+</button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -356,7 +353,7 @@ export default function SaphirusPedido() {
           )}
 
           <div style={{ display: "flex", gap: 8 }}>
-            {lineCount > 0 && <button className="sp-btn" onClick={() => { if (confirm("¿Vaciar el pedido?")) update(() => ({ ...emptyDraft, filled: true })); }}>Vaciar</button>}
+            {lineCount > 0 && <button className="sp-btn" onClick={() => { if (confirm("¿Vaciar el pedido?")) update(() => ({ ...emptyDraft })); }}>Vaciar</button>}
             <button className="sp-btn wa" style={{ flex: 1 }} disabled={!lineCount || !supplier || sending} onClick={send}>
               <WaIcon /> {sending ? "Guardando…" : "Enviar al grupo"}
             </button>
@@ -424,6 +421,8 @@ const CSS = `
   .sp-name{font-size:14px;font-weight:600;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
   .sp-meta{display:flex;gap:6px;margin-top:3px;flex-wrap:wrap}
   .sp-stock{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:#f2f4f7;color:#475467;white-space:nowrap}
+  .sp-add{flex-shrink:0;height:36px;padding:0 12px;border-radius:9px;border:1px solid rgba(219,39,119,.35);background:#fff;color:#be185d;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap}
+  .sp-add:hover{background:rgba(219,39,119,.06)}
   .sp-step{display:flex;align-items:center;border:1px solid #e5e7eb;border-radius:9px;overflow:hidden;flex-shrink:0}
   .sp-step button{width:34px;height:34px;border:0;background:#f9fafb;font-size:17px;cursor:pointer;color:#344054}
   .sp-step button:disabled{color:#d0d5dd;cursor:default}
