@@ -759,14 +759,18 @@ ${lines}
             </div>
 
             <div className="tp-card flush">
-              <div className="tp-orow tp-ohead">
-                <span>Pedido</span><span>Cliente</span><span>Entrega</span><span className="r">Total</span><span>Estado</span><span/>
+              <div className="tp-orow-wrap tp-ohead-wrap">
+                <div className="tp-orow tp-ohead">
+                  <span>Pedido</span><span>Cliente</span><span>Entrega</span><span className="r">Total</span><span>Estado</span><span/>
+                </div>
+                <span className="tp-armar-ph" />
               </div>
               {ordersShown.length===0&&<p className="tp-empty pad">{ordSearching ? "Buscando…" : ordSearch.trim() ? "Ningún pedido coincide con la búsqueda." : "No hay pedidos con ese filtro."}</p>}
               {ordersShown.map((o:any)=>{
                 const open = expandedOrder===o.id;
                 return (
                   <div key={o.id} className={`tp-oitem${open?" open":""}`}>
+                    <div className="tp-orow-wrap">
                     <button className="tp-orow" onClick={()=>setExpandedOrder(open?null:o.id)}>
                       <span className="tp-oid"><b>#{o.id}</b><small>{fmtDate(o.created_at)}</small></span>
                       <span className="tp-ocli"><b>{o.customer_name}</b><small>{o.phone}</small></span>
@@ -775,6 +779,11 @@ ${lines}
                       <span className="tp-otags"><Pill c={STATUS[o.status]?.color} bg={STATUS[o.status]?.bg}>{STATUS[o.status]?.label}</Pill><PaidPill o={o}/></span>
                       <span className="tp-chev">{open?"▴":"▾"}</span>
                     </button>
+                    {/* Pasa el pedido a "Ventas" (productos, cliente y lista de precios). Al cobrar, queda Completado y pagado. */}
+                    {(o.status==="pending"||o.status==="confirmed") ? (
+                      <button className="tp-btn tp-armar" onClick={()=>router.push(`/admin/ventas?pedido=${o.id}`)}>🛒 Armar venta</button>
+                    ) : <span className="tp-armar-ph" />}
+                    </div>
                     {open&&(
                       <div className="tp-odetail">
                         <div className="tp-oitems">
@@ -804,11 +813,6 @@ ${lines}
                             </button>
                           </div>
                           <div className="tp-oacts">
-                            {(o.status==="pending"||o.status==="confirmed") && (
-                              // Pasa el pedido a "Ventas" con sus productos, el cliente y la lista de precios.
-                              // Al cobrar, el pedido queda Completado y pagado.
-                              <button className="tp-btn tp-armar" onClick={()=>router.push(`/admin/ventas?pedido=${o.id}`)}>🛒 Armar venta</button>
-                            )}
                             <button className="tp-btn wa" onClick={()=>sendFactWsp(o)}>Enviar por WhatsApp</button>
                             <button className="tp-btn" onClick={()=>downloadFact(o)}>Descargar comprobante</button>
                           </div>
@@ -1269,7 +1273,18 @@ const CSS = `
 .tp-seg button{padding:8px;border-radius:9px;border:1px solid #e5e7eb;background:#fff;color:#4b5563;font-size:12.5px;font-weight:600;cursor:pointer}
 .tp-seg button.on{font-weight:700}
 .tp-oacts{display:grid;gap:6px}
-.tp-armar{background:#0f4c8a!important;border-color:#0f4c8a!important;color:#fff!important;font-weight:700}
+.tp-orow-wrap{display:flex;align-items:center}
+.tp-orow-wrap>.tp-orow{flex:1;min-width:0}
+.tp-ohead-wrap{background:#f9fafb}
+.tp-armar{background:#0f4c8a!important;border-color:#0f4c8a!important;color:#fff!important;font-weight:700;flex:none;width:136px;margin-right:14px;justify-content:center;white-space:nowrap}
+.tp-armar-ph{flex:none;width:136px;margin-right:14px}
+@media(max-width:760px){
+  .tp-orow-wrap{flex-wrap:wrap}
+  .tp-orow-wrap>.tp-orow{flex-basis:100%}
+  .tp-armar{width:auto;flex:1;margin:0 14px 10px}
+  .tp-armar-ph{display:none}
+  .tp-ohead-wrap{display:none}
+}
 
 /* Resumen */
 .tp-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
