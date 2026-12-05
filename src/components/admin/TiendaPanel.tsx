@@ -81,6 +81,9 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
   const [extraImages, setExtraImages] = useState<any[]>([]);
   const [loadingImages, setLoadingImages] = useState(false);
   const [importing, setImporting]   = useState(false);
+  // Después de importar: artículos que están en el sistema pero NO en el Excel (se elige cuáles eliminar)
+  const [faltan, setFaltan] = useState<{ items: { id: number; name: string; stock: number; saph: boolean }[]; sel: Set<number>; resumen: string } | null>(null);
+  const [borrandoFaltan, setBorrandoFaltan] = useState(false);
   const [suppliersList, setSuppliersList] = useState<any[]>([]);
   const PAGE = tab==="sinfoto" ? 12 : 50;   // de a cuántos se muestran (artículos: de a 50, como la consulta)
 
@@ -457,6 +460,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
 
   const updates: any[] = [];
   const creates: any[] = [];
+  const enExcel = new Set<string>();   // nombres que vienen en el Excel (para saber cuáles faltan)
 
   // Columna de COSTO (StockFacil la puede llamar "P.COSTO", "COSTO", "PRECIO COSTO", etc.)
   const normKey = (k:string) => k.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^A-Z0-9]/g,"");
@@ -479,6 +483,7 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
 
     // Ignorar productos con prefijos repetidos
     if (!nombre || nombre === "IGNORE_PRODUCT") continue;
+    enExcel.add(nombre);
 
     const precioMin = Number(row["P.LISTA2"] || row.PRECIO_MINORISTA || 0);
     const precioMay = Number(row["P.VENTA"]  || row.PRECIO_MAYORISTA || 0);
@@ -545,9 +550,44 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
 
   fetchProducts();
   setImporting(false);
-  alert(`${updated} actualizados, ${created} creados${err>0?`, ${err} con error`:""}.\n`
+  const resumen = `${updated} actualizados, ${created} creados${err>0?`, ${err} con error`:""}. `
     + (costKey ? `Costo: se cargó en ${conCosto} artículos (columna «${costKey}»).`
-               : `El Excel no trae una columna de COSTO, así que el costo no se modificó.`));
+               : `El Excel no trae una columna de COSTO, así que el costo no se modificó.`);
+
+  // Artículos del sistema que no vinieron en el Excel → se muestran para elegir cuáles eliminar.
+  // Los Saphirus arrancan sin tildar: sus variedades se cargan aparte y suelen no estar en el Excel.
+  const faltantes = enExcel.size === 0 ? [] : catalogo
+    .filter((p:any) => { const n = limpiarNombre(p.name); return n !== "IGNORE_PRODUCT" && !enExcel.has(n); })
+    .map((p:any) => ({ id: p.id, name: p.name, stock: Number(p.stock_quantity) || 0, saph: /SAPHIRUS/i.test(p.name) }))
+    .sort((a:any, b:any) => a.name.localeCompare(b.name, "es"));
+  if (faltantes.length) {
+    setFaltan({ items: faltantes, sel: new Set(faltantes.filter((f:any) => !f.saph).map((f:any) => f.id)), resumen });
+  } else {
+    alert(resumen.replace(". ", ".\n"));
+  }
+};
+
+const borrarFaltantes = async () => {
+  if (!faltan) return;
+  const ids = Array.from(faltan.sel);
+  if (!ids.length) { setFaltan(null); return; }
+  if (!confirm(`¿Eliminar ${ids.length} ${ids.length === 1 ? "artículo" : "artículos"}? No se puede deshacer.\n(Las ventas ya hechas no se pierden.)`)) return;
+  setBorrandoFaltan(true);
+  let deleted = 0, err = 0;
+  for (let i = 0; i < ids.length; i += 500) {
+    const lote = ids.slice(i, i + 500);
+    try {
+      const res = await fetch("/api/products/batch", {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updates: [], creates: [], deletes: lote }),
+      });
+      if (res.ok) { const d = await res.json(); deleted += d.deleted || 0; err += d.err || 0; } else err += lote.length;
+    } catch { err += lote.length; }
+  }
+  setBorrandoFaltan(false);
+  setFaltan(null);
+  fetchProducts();
+  alert(`${deleted} ${deleted === 1 ? "artículo eliminado" : "artículos eliminados"}${err ? ` · ${err} no se pudieron eliminar` : ""}.`);
 };
   const downloadFact = (order:any) => {
     const lines = order.items?.map((i:any)=>`  - ${i.qty}x ${i.name}: ${fmt(i.qty*i.price)}`).join("\n")||"";
@@ -930,6 +970,54 @@ ${lines}
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
         </button>
 
+        {/* ═════════ VENTANA: ARTÍCULOS QUE NO ESTÁN EN EL EXCEL ═════════ */}
+        {faltan && (() => {
+          const nSaph = faltan.items.filter(f => f.saph).length;
+          const setSel = (sel: Set<number>) => setFaltan({ ...faltan, sel });
+          return (
+            <div className="tp-mo">
+              <div className="tp-mb tp-fal">
+                <div className="tp-mh">
+                  <div>
+                    <h3>Artículos que no están en el Excel</h3>
+                    <small>Importación lista: {faltan.resumen}</small>
+                  </div>
+                  <button type="button" className="tp-x" onClick={() => setFaltan(null)} aria-label="Cerrar">×</button>
+                </div>
+                <div className="tp-fal-body">
+                  <p className="tp-fal-info">
+                    Estos <b>{faltan.items.length}</b> artículos están en el sistema pero <b>no vinieron en el Excel</b>.
+                    Tildá los que querés <b>eliminar</b>. Las ventas ya hechas no se pierden.
+                    {nSaph > 0 && <> Los <b>Saphirus</b> quedan sin tildar porque sus variedades se cargan aparte.</>}
+                  </p>
+                  <div className="tp-fal-acts">
+                    <button type="button" className="tp-btn sm" onClick={() => setSel(new Set(faltan.items.map(f => f.id)))}>Tildar todos</button>
+                    <button type="button" className="tp-btn sm" onClick={() => setSel(new Set())}>Destildar todos</button>
+                    {nSaph > 0 && <button type="button" className="tp-btn sm" onClick={() => setSel(new Set(Array.from(faltan.sel).filter(id => !faltan.items.find(f => f.id === id)?.saph)))}>Destildar Saphirus ({nSaph})</button>}
+                  </div>
+                  <div className="tp-fal-list">
+                    {faltan.items.map(f => (
+                      <label key={f.id} className={`tp-fal-row${faltan.sel.has(f.id) ? " on" : ""}`}>
+                        <input type="checkbox" checked={faltan.sel.has(f.id)} onChange={e => {
+                          const sel = new Set(faltan.sel); if (e.target.checked) sel.add(f.id); else sel.delete(f.id); setSel(sel);
+                        }} />
+                        <span className="nm">{f.name}</span>
+                        <span className="st">Stock {f.stock}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="tp-fal-foot">
+                  <button type="button" className="tp-btn" onClick={() => setFaltan(null)} disabled={borrandoFaltan}>No eliminar ninguno</button>
+                  <button type="button" className="tp-btn tp-fal-del" onClick={borrarFaltantes} disabled={borrandoFaltan || !faltan.sel.size}>
+                    {borrandoFaltan ? "Eliminando…" : `Eliminar ${faltan.sel.size} ${faltan.sel.size === 1 ? "artículo" : "artículos"}`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* ═════════ VENTANA: EDITAR / NUEVO ARTÍCULO ═════════ */}
         {form&&(
           <div className="tp-mo" onMouseDown={e=>{ if(e.target===e.currentTarget) setForm(null); }}>
@@ -1220,6 +1308,20 @@ const CSS = `
 .tp-mh h3{font-size:18px;font-weight:700;margin:0}
 .tp-mh small{font-size:12px;color:#6b7280}
 .tp-x{width:34px;height:34px;border-radius:50%;border:none;background:#f3f4f6;color:#4b5563;font-size:22px;line-height:1;cursor:pointer}
+.tp-fal{width:min(640px,100%)}
+.tp-fal-body{padding:14px 22px;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:10px}
+.tp-fal-info{font-size:13.5px;color:#374151;line-height:1.45;margin:0}
+.tp-fal-acts{display:flex;gap:6px;flex-wrap:wrap}
+.tp-fal-list{border:1px solid #e5e7eb;border-radius:12px;overflow-y:auto;max-height:46vh}
+.tp-fal-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;font-size:13.5px}
+.tp-fal-row:last-child{border-bottom:0}
+.tp-fal-row.on{background:#fef2f2}
+.tp-fal-row input{width:17px;height:17px;accent-color:#dc2626;flex:none}
+.tp-fal-row .nm{flex:1;min-width:0;font-weight:600}
+.tp-fal-row .st{font-size:12px;color:#6b7280;white-space:nowrap}
+.tp-fal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid #eef0f2;flex-wrap:wrap}
+.tp-fal-del{background:#dc2626!important;border-color:#dc2626!important;color:#fff!important}
+.tp-fal-del:disabled{opacity:.5}
 .tp-mbody{display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;padding:18px 22px;overflow-y:auto;min-height:0}
 .tp-photos{min-width:0}
 .tp-mainph{display:block;position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb;background:#f9fafb;cursor:pointer}

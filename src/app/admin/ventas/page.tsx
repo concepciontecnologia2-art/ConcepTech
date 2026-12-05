@@ -5,9 +5,9 @@
 // Los totales de la caja NO se muestran acá (están en Caja, solo admin).
 //   ?vista=ventas → abre "Ventas de hoy"
 // ═══════════════════════════════════════════════════════════════════
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
-import { SaleScreen, SalesList, UltimasVentas, api, card, seg, fmtWhen, POS_CSS } from "@/components/admin/pos";
+import { SaleScreen, SalesList, UltimasVentas, api, card, seg, fmtWhen, POS_CSS, useCajaSync } from "@/components/admin/pos";
 
 type View = "venta" | "ventas";
 type SessionInfo = { id: number; opened_at: string } | null;
@@ -17,14 +17,25 @@ function Ventas() {
   const [view, setView] = useState<View>("venta");
   const [refreshKey, setRefreshKey] = useState(0);
   const [count, setCount] = useState<number | null>(null);
+  // No se pudo preguntar (sin internet, sesión vencida…): NO es lo mismo que "caja cerrada"
+  const [loadErr, setLoadErr] = useState("");
+  const lastId = useRef<number | null | undefined>(undefined);
 
   const load = useCallback(async () => {
     try {
       const d = await api("/api/pos/session");
-      setSession(d.session ? { id: d.session.id, opened_at: d.session.opened_at } : null);
-    } catch { setSession(null); }
+      setLoadErr("");
+      const next = d.session ? { id: d.session.id, opened_at: d.session.opened_at } : null;
+      // Solo se re-dibuja si cambió (se abrió o cerró en otro lado); si no, no se toca nada de la venta en curso
+      if (lastId.current !== (next?.id ?? null)) {
+        lastId.current = next?.id ?? null;
+        setSession(next);
+        setRefreshKey((k) => k + 1);
+      }
+    } catch (e: any) { setLoadErr(e.message || "Sin conexión"); }   // se mantiene lo último que se sabía
   }, []);
   useEffect(() => { load(); }, [load]);
+  useCajaSync(load, session === undefined ? undefined : !!session);
 
   // Cantidad de ventas del turno (sin montos)
   useEffect(() => {
@@ -32,12 +43,12 @@ function Ventas() {
     api("/api/pos/sales").then((rows: any[]) => setCount(rows.filter((r) => r.status === "completed").length)).catch(() => {});
   }, [session, refreshKey]);
 
-  // Varias compus venden en la misma caja: al volver a la pestaña se actualiza
+  // Varias compus venden en la misma caja: al volver a la pestaña se actualiza el contador de ventas
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) { load(); setRefreshKey((k) => k + 1); } };
+    const onVisible = () => { if (!document.hidden) setRefreshKey((k) => k + 1); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [load]);
+  }, []);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -47,13 +58,22 @@ function Ventas() {
 
   const changed = () => { setRefreshKey((k) => k + 1); window.dispatchEvent(new Event("admin:refresh-badges")); };
 
-  if (session === undefined) return <p style={{ color: "#666", padding: 20 }}>Cargando…</p>;
+  if (session === undefined) {
+    if (!loadErr) return <p style={{ color: "#666", padding: 20 }}>Cargando…</p>;
+    return (
+      <div style={{ ...card, maxWidth: 440, margin: "30px auto", textAlign: "center", padding: 28 }}>
+        <h2 style={{ fontSize: 18, fontWeight: 700 }}>No se pudo revisar la caja</h2>
+        <p style={{ fontSize: 13, color: "#666", marginTop: 6 }}>{loadErr}. Revisá la conexión a internet y probá de nuevo.</p>
+        <button onClick={load} style={{ marginTop: 14, padding: "9px 16px", borderRadius: 8, border: "1px solid #00B4D8", background: "#00B4D8", color: "#fff", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Reintentar</button>
+      </div>
+    );
+  }
 
   if (!session) {
     return (
       <div style={{ ...card, maxWidth: 440, margin: "30px auto", textAlign: "center", padding: 28 }}>
         <h2 style={{ fontSize: 18, fontWeight: 700 }}>La caja está cerrada</h2>
-        <p style={{ fontSize: 13, color: "#666", marginTop: 6 }}>Para vender, primero el dueño tiene que abrir la caja.</p>
+        <p style={{ fontSize: 13, color: "#666", marginTop: 6 }}>Para vender, primero el dueño tiene que abrir la caja. Cuando la abran (desde cualquier compu o celular) esta pantalla se actualiza sola.</p>
         <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14 }}>
           <Link href="/admin/caja" style={{ padding: "9px 16px", borderRadius: 8, border: "1px solid #00B4D8", background: "#00B4D8", color: "#fff", fontWeight: 700, textDecoration: "none", fontSize: 14 }}>
             Abrir caja
@@ -89,7 +109,7 @@ function Ventas() {
           <div><kbd>F2</kbd> cobrar</div>
           <div><kbd>Esc</kbd> limpiar búsqueda</div>
           <div><kbd>F10</kbd> artículo rápido</div>
-          <div><kbd>+</kbd> <kbd>−</kbd> cantidad (teclado numérico)</div>
+          <div><kbd>+</kbd> <kbd>−</kbd> cantidad del último producto</div>
         </div>
 
         {/* Últimas 5 ventas, al lado del carrito (solo en la compu) */}

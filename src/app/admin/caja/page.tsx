@@ -11,6 +11,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import CajaResumen from "@/components/admin/CajaResumen";
 import {
+  useCajaSync,
   SalesList, Movements, CloseCash, OpenCash, Row, api, card, btn, fmt, fmtDateTime, POS_CSS, type Summary,
 } from "@/components/admin/pos";
 
@@ -24,21 +25,24 @@ function Caja() {
   const [closedResult, setClosedResult] = useState<Summary | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  const [loadErr, setLoadErr] = useState("");
   const loadSummary = useCallback(async () => {
     try {
       const d = await api("/api/pos/session");
+      setLoadErr("");
       setSummary(d.session ? d : null);
-    } catch { setSummary(null); }
+    } catch (e: any) { setLoadErr(e.message || "Sin conexión"); }   // no se da por cerrada: se deja lo último que se sabía
     finally { setLoading(false); }
   }, []);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
-  // Varias compus usan la misma caja: al volver a esta pestaña se traen los números actualizados
+  // Varias compus usan la misma caja: se vuelve a preguntar al volver a la pantalla y cada tanto
+  useCajaSync(loadSummary, loading ? undefined : !!summary);
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) { loadSummary(); setRefreshKey((k) => k + 1); } };
+    const onVisible = () => { if (!document.hidden) setRefreshKey((k) => k + 1); };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadSummary]);
+  }, []);
 
   // Antes de cerrar se recalcula todo, para incluir las ventas de las otras compus
   const openClose = async () => { await loadSummary(); setClosing(true); };
@@ -62,6 +66,15 @@ function Caja() {
   }, [loading, summary]);
 
   if (loading) return <p style={{ color: "#666", padding: 20 }}>Cargando…</p>;
+
+  // Nunca se pudo preguntar: avisar, no mostrar "cerrada" (si no, alguien la abre de nuevo sin necesidad)
+  if (!summary && loadErr && !closedResult) return (
+    <div style={{ ...card, maxWidth: 440 }}>
+      <h2 style={{ fontSize: 18, fontWeight: 700 }}>No se pudo revisar la caja</h2>
+      <p style={{ fontSize: 13, color: "#666", marginTop: 6 }}>{loadErr}. Revisá la conexión a internet y probá de nuevo.</p>
+      <button onClick={loadSummary} style={{ ...btn("primary"), marginTop: 14 }}>Reintentar</button>
+    </div>
+  );
 
   if (closedResult) {
     const d = closedResult.session.difference ?? 0;

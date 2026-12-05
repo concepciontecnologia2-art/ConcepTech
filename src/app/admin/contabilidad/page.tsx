@@ -4,6 +4,7 @@
 // Ventas, costo, ganancia, gastos y cierres de caja del período elegido.
 // ═══════════════════════════════════════════════════════════════════
 import { useState, useEffect, useCallback } from "react";
+import { SalesList, POS_CSS } from "@/components/admin/pos";
 
 const fmt = (n: number) => {
   const v = n || 0;
@@ -121,6 +122,9 @@ function Patrimonio({ p, disponible, sinCosto, onSaved }: {
 
 const CSS = `
   .ct{display:flex;flex-direction:column;gap:14px}
+  .ct-tabs{display:flex;gap:4px;border-bottom:1px solid #e5e7eb;margin:2px 0 4px}
+  .ct-tabs button{padding:9px 14px;border:0;background:none;font-family:inherit;font-size:14px;font-weight:600;color:#667085;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .ct-tabs button.on{color:#db2777;border-bottom-color:#db2777}
   .ct-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
   .ct-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .ct-copia{display:block;margin-top:6px;font-size:12px;font-weight:600}
@@ -279,6 +283,12 @@ function EstadoCopia({ ultima }: { ultima: { at: string; bytes: number | null } 
 }
 
 export default function ContabilidadPage() {
+  // Resumen (números del período) o Todas las ventas (listado para anular / modificar)
+  const [tab, setTab] = useState<"resumen" | "ventas">("resumen");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("vista") === "ventas") setTab("ventas");
+  }, []);
+  const [ventasKey, setVentasKey] = useState(0);
   const [preset, setPreset] = useState<Preset>("mes");
   const [[desde, hasta], setRange] = useState<[string, string]>(() => rangeOf("mes"));
   const [data, setData] = useState<Data | null>(null);
@@ -351,7 +361,7 @@ export default function ContabilidadPage() {
       <div className="ct-head">
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700 }}>Contabilidad</h1>
-          <p style={{ fontSize: 13, color: "#888", marginTop: 2 }}>
+          <p style={{ fontSize: 13, color: "#888", marginTop: 2, display: tab === "ventas" ? "none" : undefined }}>
             {desde === hasta ? dayLabel(desde, true) : `Del ${dayLabel(desde, true)} al ${dayLabel(hasta, true)}`}
             {loading && " · actualizando…"}
           </p>
@@ -360,7 +370,7 @@ export default function ContabilidadPage() {
           </button>
           <EstadoCopia ultima={ultimaCopia} />
         </div>
-        <div className="ct-chips">
+        <div className="ct-chips" style={tab === "ventas" ? { display: "none" } : undefined}>
           {presets.map(([p, l]) => <button key={p} className={`ct-chip ${preset === p ? "on" : ""}`} onClick={() => pick(p)}>{l}</button>)}
           {preset === "custom" && (
             <>
@@ -372,6 +382,18 @@ export default function ContabilidadPage() {
         </div>
       </div>
 
+      <div className="ct-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "resumen"} className={tab === "resumen" ? "on" : ""} onClick={() => setTab("resumen")}>Resumen</button>
+        <button role="tab" aria-selected={tab === "ventas"} className={tab === "ventas" ? "on" : ""} onClick={() => setTab("ventas")}>Todas las ventas</button>
+      </div>
+
+      {tab === "ventas" ? (
+        <>
+          <style dangerouslySetInnerHTML={{ __html: POS_CSS }} />
+          <SalesList todas canVoid={false} refreshKey={ventasKey}
+            onChange={() => { setVentasKey((k) => k + 1); load(); window.dispatchEvent(new Event("admin:refresh-badges")); }} />
+        </>
+      ) : (<>
       {err && <div className="ct-warn" style={{ background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c" }}>{err}</div>}
       {!d && !err && <div className="ct-card ct-empty">Cargando…</div>}
 
@@ -587,6 +609,7 @@ export default function ContabilidadPage() {
           </div>
         </>
       )}
+      </>)}
     </div>
   );
 }

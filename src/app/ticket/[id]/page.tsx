@@ -75,6 +75,13 @@ const CSS = `
   .row > span:last-child { white-space: nowrap; text-align: right; }
   .item { margin: 1px 0; }
   .item-name { word-break: break-word; }
+  /* Renglón de artículo: CANT | NOMBRE (usa todo el ancho que sobra) | IMPORTE */
+  .it { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 5px; align-items: start; margin: 2px 0; }
+  .it .q { min-width: 2ch; text-align: right; }
+  .it .n { overflow-wrap: anywhere; }
+  .it .p { white-space: nowrap; text-align: right; }
+  .it .cu { grid-column: 2 / 4; }
+  .it-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 5px; }
   .small { font-size: __FSS__; }
   .total { font-size: __FST__; font-weight: 900; }
   .void { border: 2px solid #000; text-align: center; font-weight: 800; font-size: 15px; padding: 4px; margin: 6px 0; }
@@ -194,16 +201,15 @@ export default function TicketPage() {
             {s.status === "voided" && <div className="void">VENTA ANULADA</div>}
             <div className="hr" />
 
+            <div className="it-h small"><span>Cant</span><span>Producto</span><span>Importe</span></div>
             {items.map((it, i) => (
-              // 1 unidad → un solo renglón (nombre y precio); varias → abajo "2 x $ precio"
-              it.quantity === 1 ? (
-                <div key={i} className="item row"><span className="item-name">{it.name}</span><span>{money(it.subtotal)}</span></div>
-              ) : (
-                <div key={i} className="item">
-                  <div className="item-name">{it.name}</div>
-                  <div className="row"><span>&nbsp;&nbsp;{it.quantity} x {money(it.unit_price)}</span><span>{money(it.subtotal)}</span></div>
-                </div>
-              )
+              // Cantidad al lado del nombre; si son varias, abajo el precio de cada una
+              <div key={i} className="it">
+                <span className="q">{it.quantity}</span>
+                <span className="n">{it.name}</span>
+                <span className="p">{money(it.subtotal)}</span>
+                {it.quantity > 1 && <span className="cu small">c/u {money(it.unit_price)}</span>}
+              </div>
             ))}
 
             <div className="hr" />
@@ -227,7 +233,8 @@ export default function TicketPage() {
                     <div className="row"><span>{discountLabel(s.subtotal, s.discount)}</span><span>- {money(s.discount)}</span></div>
                   </>
                 )}
-                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}{!varias && <span className="small"> ({units} art.)</span>}</span><span>{money(s.total)}</span></div>
+                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}</span><span>{money(s.total)}</span></div>
+                {!varias && <div className="small">{units} {units === 1 ? "artículo" : "artículos"}</div>}
                 {s.payments.map((p, i) => (
                   <div key={i} className="row"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
                 ))}

@@ -125,6 +125,7 @@ export type Sale = {
   price_list: string; void_reason: string | null; customer_name: string | null; seller_name?: string | null;
   wa_sent_at?: string | null; wa_sent_to?: string | null;   // ticket ya mandado por WhatsApp (SQL 17)
   notes?: string | null;   // ej. "Se anuló 1 × Funda… (motivo)"
+  customer_id?: number | null; session_status?: string | null;
   items: { id?: number; name: string; quantity: number; unit_price: number; subtotal: number }[];
   payments: { method: "cash" | "transfer"; amount: number }[];
 };
@@ -141,6 +142,26 @@ export const api = async (url: string, opts: RequestInit = {}) => {
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
   return data;
 };
+
+/** La caja es una sola para todo el negocio y se usa desde varias compus y celulares.
+ *  Este hook vuelve a preguntar su estado: al volver a la pantalla, al recuperar internet y cada tanto
+ *  (cada 15 s si la ve cerrada, para que se abra sola cuando la abren en otro lado; cada 60 s si está abierta).
+ *  Solo mientras la pantalla está a la vista, para no gastar consultas de más. */
+export function useCajaSync(reload: () => void, isOpen: boolean | undefined) {
+  useEffect(() => {
+    const again = () => { if (!document.hidden) reload(); };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    window.addEventListener("online", again);
+    const t = setInterval(again, isOpen ? 60_000 : 15_000);
+    return () => {
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+      window.removeEventListener("online", again);
+      clearInterval(t);
+    };
+  }, [reload, isOpen]);
+}
 
 // Búsqueda de productos para el mostrador: si en 6 s no contesta, corta y prueba una vez más
 // (una conexión trabada no deja la pantalla en "Buscando…" para siempre).
@@ -511,7 +532,11 @@ export function OpenCash({ onOpened }: { onOpened: () => void }) {
     try {
       await api("/api/pos/session", { method: "POST", body: JSON.stringify({ opening_amount: parseNum(amount) }) });
       onOpened();
-    } catch (e: any) { setErr(e.message); setBusy(false); }
+    } catch (e: any) {
+      // Ya la abrieron desde otra compu/celular: se muestra esa misma caja
+      if (/ya hay una caja abierta/i.test(e.message || "")) { onOpened(); return; }
+      setErr(e.message); setBusy(false);
+    }
   };
 
   return (
@@ -722,16 +747,24 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
       if (document.querySelector(".mo")) return; // hay una ventana abierta
       if (e.key === "F2" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); askCharge(true); }
       if (e.key === "F10") { e.preventDefault(); setQuickOpen(true); }
-      // Teclado numérico: + y − suben o bajan la cantidad del último producto agregado
-      // (si se está escribiendo en otro campo, como descuento o cantidad, no hace nada)
-      if ((e.code === "NumpadAdd" || e.code === "NumpadSubtract") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Teclas + y −: suben o bajan la cantidad del último producto agregado.
+      // Sirven las del teclado numérico y también las + y − comunes (las notebooks sin teclado numérico
+      // las mandan con otro código; por eso antes no andaban en algunas compus).
+      // Si se está escribiendo en otro campo (descuento, cantidad…), no hace nada.
+      const numpad = e.code === "NumpadAdd" || e.code === "NumpadSubtract";
+      const plus = e.code === "NumpadAdd" || e.key === "+" || e.key === "Add";
+      const minus = e.code === "NumpadSubtract" || e.key === "-" || e.key === "Subtract";
+      if ((plus || minus) && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const t = e.target as HTMLElement | null;
-        if (t && t !== searchRef.current && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        if (t && t !== searchRef.current && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+        // En el buscador, las + y − comunes son atajo si está vacío o si se acaba de agregar un producto
+        // (la lista de resultados está cerrada); si se está escribiendo una búsqueda, se escriben normal.
+        if (!numpad && t === searchRef.current && (searchRef.current?.value || "").trim() && showRes) return;
         if (!cart.length) return;
         e.preventDefault();
         const line = cart.find((l) => l.product.id === lastAdded) ?? cart[cart.length - 1];
-        const next = line.quantity + (e.code === "NumpadAdd" ? 1 : -1);
-        if (e.code === "NumpadAdd" && next > line.product.stock_quantity) {
+        const next = line.quantity + (plus ? 1 : -1);
+        if (plus && next > line.product.stock_quantity) {
           setMsg({ ok: false, text: `No hay más stock de ${line.product.name} (quedan ${line.product.stock_quantity})` });
           return;
         }
@@ -1039,8 +1072,33 @@ export function UltimasVentas({ refreshKey, onVerTodas }: { refreshKey: number; 
   );
 }
 
-export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: number; onChange: () => void; canVoid: boolean }) {
+type Resumen = { count: number; voided: number; total: number; cash: number; transfer: number; units: number };
+const PRESETS: [string, string, number][] = [["hoy", "Hoy", 0], ["7", "7 días", 6], ["30", "30 días", 29], ["anio", "Este año", -1]];
+const rangoDe = (k: string): [string, string] => {
+  const hoy = dayKey(new Date());
+  const p = PRESETS.find((x) => x[0] === k);
+  if (!p) return [hoy, hoy];
+  if (p[2] === -1) return [`${hoy.slice(0, 4)}-01-01`, hoy];
+  return [dayKey(new Date(Date.now() - p[2] * 864e5)), hoy];
+};
+
+/** Lista de ventas.
+ *  • Normal (Caja / Ventas de hoy): las ventas de la caja abierta.
+ *  • todas (Contabilidad): TODAS las ventas, por fechas, de a 30, y el dueño puede anular, sacar productos
+ *    y cambiar la forma de pago o el cliente, aunque la caja de ese día ya esté cerrada. */
+export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { refreshKey: number; onChange: () => void; canVoid: boolean; todas?: boolean }) {
   const [sales, setSales] = useState<Sale[]>([]);
+  const [[desde, hasta], setRango] = useState<[string, string]>(() => rangoDe("30"));
+  const [preset, setPreset] = useState("30");
+  const [hasMore, setHasMore] = useState(false);
+  const [resumen, setResumen] = useState<Resumen | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadErr, setLoadErr] = useState("");
+  const reqN = useRef(0);
+  // Modificar forma de pago / cliente
+  const [editing, setEditing] = useState<Sale | null>(null);
+  const [edPays, setEdPays] = useState<{ method: "cash" | "transfer"; amount: string }[]>([]);
+  const [edCli, setEdCli] = useState<PickedCustomer | null>(null);
   const [loading, setLoading] = useState(true);
   const [voiding, setVoiding] = useState<Sale | null>(null);
   const [shareId, setShareId] = useState<number | null>(null);
@@ -1055,16 +1113,64 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
   const [itemVoid, setItemVoid] = useState<{ sale: Sale; item: Sale["items"][number] } | null>(null);
   const [itemQty, setItemQty] = useState("1");
 
+  const urlTodas = (offset: number) => {
+    const p = new URLSearchParams({ todas: "1", desde, hasta, offset: String(offset), estado: filter });
+    if (q.trim()) p.set("q", q.trim());
+    return `/api/pos/sales?${p}`;
+  };
   const load = useCallback(() => {
-    api("/api/pos/sales").then(setSales).catch(() => {}).finally(() => setLoading(false));
-  }, []);
-  useEffect(load, [load, refreshKey]);
+    if (!todas) {
+      api("/api/pos/sales").then(setSales).catch(() => {}).finally(() => setLoading(false));
+      return;
+    }
+    const my = ++reqN.current;
+    setLoading(true); setLoadErr("");
+    api(urlTodas(0))
+      .then((d) => { if (my !== reqN.current) return; setSales(d.rows); setHasMore(d.has_more); setResumen(d.resumen); })
+      .catch((e) => { if (my === reqN.current) setLoadErr(e.message); })
+      .finally(() => { if (my === reqN.current) setLoading(false); });
+  }, [todas, desde, hasta, filter, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  // En "todas" la búsqueda va a la base: se espera un poquito mientras se escribe
+  useEffect(() => {
+    const t = setTimeout(load, todas && q ? 350 : 0);
+    return () => clearTimeout(t);
+  }, [load, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const d = await api(urlTodas(sales.length));
+      setSales((prev) => { const seen = new Set(prev.map((x) => x.id)); return [...prev, ...d.rows.filter((x: Sale) => !seen.has(x.id))]; });
+      setHasMore(d.has_more);
+    } catch (e: any) { setLoadErr(e.message); } finally { setLoadingMore(false); }
+  };
+  const extra = todas ? { desde_contabilidad: true } : {};
+
+  const openEdit = (x: Sale) => {
+    setEditing(x); setErr("");
+    setEdPays(x.payments.length ? x.payments.map((p) => ({ method: p.method, amount: String(p.amount) })) : [{ method: "cash", amount: String(x.total) }]);
+    setEdCli(x.customer_id ? { id: x.customer_id, name: x.customer_name || "", phone: null, customer_type: "retail" } : null);
+  };
+  const doEdit = async () => {
+    if (!editing) return;
+    setBusy(true); setErr("");
+    try {
+      await api(`/api/pos/sales/${editing.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          payments: edPays.map((p) => ({ method: p.method, amount: parseNum(p.amount) })).filter((p) => p.amount > 0),
+          customer_id: edCli?.id ?? null,
+        }),
+      });
+      setEditing(null); load(); onChange();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
 
   const doVoid = async () => {
     if (!voiding) return;
     setBusy(true); setErr("");
     try {
-      await api(`/api/pos/sales/${voiding.id}/void`, { method: "POST", body: JSON.stringify({ reason }) });
+      await api(`/api/pos/sales/${voiding.id}/void`, { method: "POST", body: JSON.stringify({ reason, ...extra }) });
       setVoiding(null); setReason(""); load(); onChange();
     } catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
@@ -1078,7 +1184,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
     setBusy(true); setErr("");
     try {
       await api(`/api/pos/sales/${itemVoid.sale.id}/items/${itemVoid.item.id}/void`, {
-        method: "POST", body: JSON.stringify({ quantity: Number(itemQty), reason }),
+        method: "POST", body: JSON.stringify({ quantity: Number(itemQty), reason, ...extra }),
       });
       setItemVoid(null); setReason(""); load(); onChange();
     } catch (e: any) { setErr(e.message); }
@@ -1094,7 +1200,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
 
   // Resumen del turno (solo ventas vigentes)
   const ok = sales.filter((x) => x.status === "completed");
-  const sum = {
+  const sum = todas && resumen ? resumen : {
     count: ok.length,
     total: ok.reduce((a, x) => a + x.total, 0),
     cash: ok.reduce((a, x) => a + x.payments.filter((p) => p.method === "cash").reduce((b, p) => b + p.amount, 0), 0),
@@ -1103,16 +1209,30 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
     voided: sales.length - ok.length,
   };
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = sales.filter((x) =>
+  const shown = todas ? sales : sales.filter((x) =>
     (filter === "all" || (filter === "voided" ? x.status === "voided"
       : x.status === "completed" && x.payments.some((p) => p.method === filter))) &&
     words.every((w) => `#${x.id} ${x.id} ${x.customer_name || "consumidor final"} ${x.seller_name || ""} ${x.items.map((i) => i.name).join(" ")}`.toLowerCase().includes(w)));
 
   return (
     <div style={card}>
-      <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>Ventas de esta caja</h3>
+      <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{todas ? "Todas las ventas" : "Ventas de esta caja"}</h3>
 
-      {!loading && sales.length > 0 && (
+      {todas && (
+        <div className="sl-range">
+          {PRESETS.map(([k, l]) => (
+            <button key={k} onClick={() => { setPreset(k); setRango(rangoDe(k)); }} style={{ ...seg(preset === k), flex: "0 0 auto", padding: "7px 12px", fontSize: 12 }}>{l}</button>
+          ))}
+          <span className="sl-dates">
+            <input type="date" value={desde} max={hasta} onChange={(e) => { if (e.target.value) { setPreset(""); setRango([e.target.value, hasta]); } }} style={{ ...inp, padding: "6px 8px", fontSize: 13 }} />
+            <span>a</span>
+            <input type="date" value={hasta} min={desde} onChange={(e) => { if (e.target.value) { setPreset(""); setRango([desde, e.target.value]); } }} style={{ ...inp, padding: "6px 8px", fontSize: 13 }} />
+          </span>
+        </div>
+      )}
+      {todas && loadErr && <p style={{ color: "#ef4444", fontSize: 13, marginBottom: 8 }}>{loadErr}</p>}
+
+      {(todas || (!loading && sales.length > 0)) && (
         <>
           <div className="sl-sum">
             <div><span>Ventas</span><b>{sum.count}</b><small>{sum.units} unidades</small></div>
@@ -1124,7 +1244,7 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
           <div className="sl-tools">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por N°, cliente o producto…" style={{ ...inp, flex: "1 1 220px" }} />
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-              {([["all", "Todas"], ["cash", "Efectivo"], ["transfer", "Transferencia"], ...(sum.voided ? [["voided", "Anuladas"]] : [])] as [typeof filter, string][]).map(([k, l]) => (
+              {([["all", "Todas"], ["cash", "Efectivo"], ["transfer", "Transferencia"], ...(sum.voided || (todas && filter === "voided") ? [["voided", "Anuladas"]] : [])] as [typeof filter, string][]).map(([k, l]) => (
                 <button key={k} onClick={() => setFilter(k)} style={{ ...seg(filter === k), flex: "0 0 auto", padding: "7px 12px", fontSize: 12 }}>{l}</button>
               ))}
             </div>
@@ -1132,8 +1252,8 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
         </>
       )}
 
-      {loading ? <p style={{ fontSize: 13, color: "#999" }}>Cargando…</p> : sales.length === 0 ? (
-        <p style={{ fontSize: 13, color: "#999" }}>Todavía no hay ventas en este turno.</p>
+      {loading && !(todas && sales.length) ? <p style={{ fontSize: 13, color: "#999" }}>Cargando…</p> : sales.length === 0 ? (
+        <p style={{ fontSize: 13, color: "#999" }}>{todas ? (q || filter !== "all" ? "Ninguna venta coincide." : "No hay ventas en esas fechas.") : "Todavía no hay ventas en este turno."}</p>
       ) : (
         <div className="sl-table">
           <div className="sl-row sl-th"><span>N°</span><span>Hora</span><span>Cliente</span><span>Productos</span><span>Pago</span><span className="r">Total</span><span /></div>
@@ -1191,10 +1311,16 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
                     <div className="sl-print2">
                       <button onClick={() => printTicket(x.id, "ticket")}>🧾 Imprimir ticket</button>
                       <button onClick={() => printTicket(x.id, "a4")}>📄 Imprimir hoja A4</button>
+                      {todas && x.status === "completed" && (
+                        <button onClick={() => openEdit(x)}>✎ Cambiar pago o cliente</button>
+                      )}
                       {x.status === "completed" && (
                         <button className="red" onClick={() => { setVoiding(x); setReason(""); setErr(""); }}>✕ Anular venta</button>
                       )}
                     </div>
+                    {todas && x.status === "completed" && x.session_status && x.session_status !== "open" && (
+                      <p className="sl-hint">Es de una caja ya cerrada: si la corregís, cambian las ventas y la ganancia de ese día; el cierre de caja que se hizo ese día queda como estaba.</p>
+                    )}
                     {x.status === "completed" && (
                       <p className="sl-hint">Para sacar un solo producto, tocá <b>Anular</b> al lado de ese producto.</p>
                     )}
@@ -1203,8 +1329,56 @@ export function SalesList({ refreshKey, onChange, canVoid }: { refreshKey: numbe
               </div>
             );
           })}
+          {todas && hasMore && (
+            <button onClick={loadMore} disabled={loadingMore} className="sl-more">
+              {loadingMore ? "Cargando…" : `Ver más ventas (se muestran ${sales.length})`}
+            </button>
+          )}
         </div>
       )}
+
+      {editing && (() => {
+        const suma = Math.round(edPays.reduce((a, p) => a + parseNum(p.amount), 0) * 100) / 100;
+        const okSum = Math.abs(suma - editing.total) <= 0.01;
+        const setP = (i: number, v: Partial<{ method: "cash" | "transfer"; amount: string }>) =>
+          setEdPays((ps) => ps.map((p, k) => (k === i ? { ...p, ...v } : p)));
+        return (
+          <Modal onClose={() => setEditing(null)}>
+            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Cambiar venta #{editing.id}</h3>
+            <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>{fmtWhen(editing.created_at)} · Total {fmt(editing.total)}</p>
+
+            <label style={label}>FORMA DE PAGO</label>
+            <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+              <button onClick={() => setEdPays([{ method: "cash", amount: String(editing.total) }])} style={{ ...btn("gray"), padding: "6px 10px", fontSize: 12 }}>Todo efectivo</button>
+              <button onClick={() => setEdPays([{ method: "transfer", amount: String(editing.total) }])} style={{ ...btn("gray"), padding: "6px 10px", fontSize: 12 }}>Todo transferencia</button>
+              {edPays.length === 1 && <button onClick={() => setEdPays([{ method: "cash", amount: "" }, { method: "transfer", amount: "" }])} style={{ ...btn("gray"), padding: "6px 10px", fontSize: 12 }}>Mitad y mitad</button>}
+            </div>
+            {edPays.map((p, i) => (
+              <div key={i} style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                <select value={p.method} onChange={(e) => setP(i, { method: e.target.value as "cash" | "transfer" })} style={{ ...inp, flex: "0 0 150px" }}>
+                  <option value="cash">Efectivo</option><option value="transfer">Transferencia</option>
+                </select>
+                <input value={p.amount} onChange={(e) => setP(i, { amount: e.target.value })} inputMode="decimal" placeholder="$" style={{ ...inp, flex: 1 }} />
+                {edPays.length > 1 && <button onClick={() => setEdPays((ps) => ps.filter((_, k) => k !== i))} style={{ ...btn("gray"), padding: "0 10px" }} aria-label="Quitar">×</button>}
+              </div>
+            ))}
+            <p style={{ fontSize: 12.5, marginBottom: 14, color: okSum ? "#059669" : "#b45309" }}>
+              {okSum ? "✓ Los pagos suman el total" : `Los pagos suman ${fmt(suma)}: tienen que sumar ${fmt(editing.total)}`}
+            </p>
+
+            <label style={label}>CLIENTE</label>
+            <CustomerPicker value={edCli} onChange={setEdCli} />
+
+            {err && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>{err}</p>}
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button onClick={() => setEditing(null)} style={{ ...btn("gray"), flex: 1 }}>Cancelar</button>
+              <button onClick={doEdit} disabled={busy || !okSum} style={{ ...btn("primary"), flex: 1, opacity: busy || !okSum ? .5 : 1 }}>
+                {busy ? "Guardando…" : "Guardar cambios"}
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {shareId && <ShareTicket saleId={shareId} onSent={(id) => setSentIds((x) => new Set(x).add(id))}
                                onClose={() => { setShareId(null); load(); }} />}
@@ -1520,6 +1694,11 @@ export const POS_CSS = `
   .sl-acts .sl-print:hover{background:#f2f4f7}
   .sl-acts .sl-wa{background:#dcfce7;border-color:#86efac;color:#15803d}
   .sl-print2{display:flex;gap:8px;flex-wrap:wrap;padding-top:8px}
+  .sl-range{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  .sl-dates{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#667085;margin-left:auto}
+  .sl-dates input{width:142px}
+  .sl-more{display:block;margin:12px auto 4px;padding:9px 18px;border-radius:10px;border:1px solid #d0d5dd;background:#fff;font-size:13.5px;font-weight:600;font-family:inherit;cursor:pointer}
+  @media(max-width:640px){.sl-dates{margin-left:0;width:100%}.sl-dates input{flex:1;width:auto;min-width:0}}
   .sl-print2 button{padding:7px 12px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;color:#344054}
   .sl-print2 button:hover{border-color:#1c5799;color:#0f4c8a}
   .sl-print2 button.red{color:#b91c1c;border-color:#fecaca;background:#fef2f2}

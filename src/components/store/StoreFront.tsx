@@ -64,6 +64,8 @@ type Prod = { id:number; name:string; description:string; category_name:string; 
               stock_quantity:number; };
 type Item = Prod & { qty:number };
 
+const BACK_KEY = "ct_minorista_volver";
+
 export default function StoreFront({ initialProducts, categories }: { initialProducts:Prod[]; categories:Cat[] }) {
   // ─── ESTADO DE CARGA Y TRANSICIÓN SUAVE ───
   const [isLoading, setIsLoading] = useState(true);
@@ -89,6 +91,56 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
   const [activeTab, setActiveTab] = useState<"home"|"cats"|"account">("home");
   const [catsOpen, setCatsOpen]   = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  // "Ver más" de cada categoría (acá arriba para que no se pierda al agregar al carrito ni al volver de un producto)
+  const [moreBy, setMoreBy] = useState<Record<string, number>>({});
+
+  // ─── VOLVER AL MISMO LUGAR ───
+  // Al abrir un producto se guarda dónde estaba (categoría, búsqueda, "Ver más" y el scroll).
+  // Al volver (con la flecha del celular o con "Volver a la tienda") se deja todo igual y se baja hasta ese producto.
+  const restoreRef = useRef<any>(null);
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    let snap: any = null;
+    try { snap = JSON.parse(sessionStorage.getItem(BACK_KEY) || "null"); } catch {}
+    if (!snap || Date.now() - (snap.at || 0) > 6 * 60 * 60 * 1000) return;
+    try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch {}
+    setIsLoading(false);                         // sin la animación de entrada al volver
+    setActiveCat(snap.activeCat ?? null);
+    setActiveSub(snap.activeSub ?? null);
+    setSearch(snap.search || "");
+    if (snap.sort) setSort(snap.sort);
+    setMoreBy(snap.moreBy || {});
+    restoreRef.current = snap;
+    setRestored(true);
+  }, []);
+  useEffect(() => {
+    if (!restored || !restoreRef.current) return;
+    const snap = restoreRef.current; restoreRef.current = null;
+    try { sessionStorage.removeItem(BACK_KEY); } catch {}
+    const go = () => {
+      // Si el producto aparece en varios lugares, se elige la tarjeta más cercana a donde estaba
+      const els = Array.from(document.querySelectorAll<HTMLElement>(`[id="producto-${snap.id}"]`));
+      const want = (snap.y || 0) + (snap.top || 0);
+      let best: HTMLElement | null = null, diff = Infinity;
+      for (const el of els) {
+        const abs = el.getBoundingClientRect().top + window.scrollY;
+        if (Math.abs(abs - want) < diff) { diff = Math.abs(abs - want); best = el; }
+      }
+      const top = best ? best.getBoundingClientRect().top + window.scrollY - (snap.top || 0) : snap.y || 0;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" as ScrollBehavior });
+    };
+    // Varias pasadas: las fotos y secciones terminan de acomodarse después del primer render
+    [30, 150, 400, 800].forEach((ms) => setTimeout(go, ms));
+  }, [restored]);
+  const openProduct = (id: number, el?: HTMLElement | null) => {
+    try {
+      sessionStorage.setItem(BACK_KEY, JSON.stringify({
+        id, y: window.scrollY, top: el ? el.getBoundingClientRect().top : 0,
+        activeCat, activeSub, search, sort, moreBy, at: Date.now(),
+      }));
+    } catch {}
+    window.location.href = `/producto/${id}`;
+  };
 
   // Hace que la barra inferior llegue hasta el borde real de la pantalla (Chrome/Safari en iPhone)
   useEffect(()=>{
@@ -259,7 +311,7 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
     
     return (
       <div id={`producto-${p.id}`}
-        onClick={()=>window.location.href=`/producto/${p.id}`}
+        onClick={(e)=>openProduct(p.id, e.currentTarget)}
         style={{background:"#FFFFFF",borderRadius:14,overflow:"hidden",boxShadow:"0 2px 6px rgba(0,0,0,0.05)",border:`1px solid ${inCart?"rgba(0,180,216,.4)":"#F3F4F6"}`,display:"flex",flexDirection:"column",cursor:"pointer",transition:"box-shadow .2s,transform .2s",position:"relative",height:"100%",width:"100%",boxSizing:"border-box"}}
         onMouseEnter={e=>{e.currentTarget.style.boxShadow="0 6px 20px rgba(0,180,216,0.1);";e.currentTarget.style.transform="translateY(-2px)";}}
         onMouseLeave={e=>{e.currentTarget.style.boxShadow="0 2px 6px rgba(0,0,0,0.05)";e.currentTarget.style.transform="translateY(0)";}}>
@@ -328,7 +380,10 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
 
   // ─── CATEGORY SECTION ───
   const CategorySection = ({ catName, prods, categories }: { catName:string; prods:Prod[]; categories:Cat[] }) => {
-    const [visibleCount, setVisibleCount] = useState(8);
+    const key = catName || "_";
+    const visibleCount = moreBy[key] ?? 8;
+    const setVisibleCount = (f: number | ((v: number) => number)) =>
+      setMoreBy((m) => ({ ...m, [key]: typeof f === "function" ? f(m[key] ?? 8) : f }));
     const visible = prods.slice(0, visibleCount);
     const hasMore = visibleCount < prods.length;
     const hasLess = visibleCount > 8;
@@ -566,7 +621,7 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
                 </div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
                   {random.slice(0,4).map(p=>(
-                    <div key={p.id} onClick={()=>window.location.href=`/producto/${p.id}`}
+                    <div key={p.id} onClick={(e)=>openProduct(p.id, e.currentTarget)}
                       style={{background:"rgba(255,255,255,.06)",border:"1px solid rgba(255,255,255,.1)",borderRadius:14,padding:14,backdropFilter:"blur(8px)",cursor:"pointer",transition:"background .2s"}}
                       onMouseEnter={e=>e.currentTarget.style.background="rgba(255,255,255,.1)"}
                       onMouseLeave={e=>e.currentTarget.style.background="rgba(255,255,255,.06)"}>
@@ -813,7 +868,7 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
                         return (
                           <div key={p.id} style={{display:"flex",gap:10,alignItems:"center",padding:10,background:"#F9FAFB",borderRadius:12,border:"1px solid #E5E7EB"}}>
                             <img src={p.image_url||GENERIC} style={{width:48,height:48,objectFit:"cover",borderRadius:10,flexShrink:0}} loading="lazy" alt={p.name}/>
-                            <div style={{flex:1,minWidth:0,cursor:"pointer"}} onClick={()=>window.location.href=`/producto/${p.id}`}>
+                            <div style={{flex:1,minWidth:0,cursor:"pointer"}} onClick={(e)=>openProduct(p.id, e.currentTarget)}>
                               <p style={{fontSize:12,fontWeight:600,color:"#111827",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</p>
                               <p style={{fontSize:13,color:"#00B4D8",fontWeight:700}}>{fmt(Number(p.price_retail))}</p>
                             </div>

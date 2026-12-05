@@ -1,6 +1,8 @@
 // POST → importación masiva desde Excel (solo admin)
 // { updates: [{ id, price_retail, price_wholesale, stock_quantity, stock_level, available, cost_price? }],
-//   creates: [{ name, category_id, price_retail, price_wholesale, stock_quantity, stock_level, available, cost_price? }] }
+//   creates: [{ name, category_id, price_retail, price_wholesale, stock_quantity, stock_level, available, cost_price? }],
+//   deletes: [id, id, …] }   ← artículos que no estaban en el Excel y el usuario eligió eliminar
+// Al eliminar, las ventas viejas no se pierden: guardan el nombre del artículo (sale_items.product_name).
 // cost_price: si el Excel trae el costo se guarda; si no viene (o es 0) se deja el que ya tenía.
 // Los cambios de stock quedan registrados en stock_movements.
 import { NextRequest, NextResponse } from "next/server";
@@ -15,10 +17,13 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   const updates: any[] = Array.isArray(b.updates) ? b.updates : [];
   const creates: any[] = Array.isArray(b.creates) ? b.creates : [];
+  const deletes: number[] = Array.isArray(b.deletes)
+    ? Array.from(new Set(b.deletes.map((x: unknown) => Math.trunc(Number(x))).filter((n: number) => Number.isInteger(n) && n > 0)))
+    : [];
   const stockOf = (v: unknown) => Math.max(0, Math.trunc(Number(v) || 0));
   const costOf = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1e9 ? Math.round(n * 100) / 100 : null; };
 
-  let updated = 0; let created = 0; let err = 0;
+  let updated = 0; let created = 0; let deleted = 0; let err = 0;
   const client = await pool.connect();
   try {
     for (const p of updates) {
@@ -67,10 +72,19 @@ export async function POST(req: NextRequest) {
         created++;
       } catch { err++; }
     }
+
+    // Eliminar los que no estaban en el Excel (de a 200 por consulta)
+    for (let i = 0; i < deletes.length; i += 200) {
+      const ids = deletes.slice(i, i + 200);
+      try {
+        const r = await client.query(`DELETE FROM products WHERE id = ANY($1::int[])`, [ids]);
+        deleted += r.rowCount || 0;
+      } catch (e) { console.error("[batch] delete", e); err += ids.length; }
+    }
   } finally {
     client.release();
   }
 
-  if (updated || created) revalidateTag("products");
-  return NextResponse.json({ updated, created, err });
+  if (updated || created || deleted) revalidateTag("products");
+  return NextResponse.json({ updated, created, deleted, err });
 }
