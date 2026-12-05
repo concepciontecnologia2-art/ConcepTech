@@ -22,8 +22,12 @@ export async function GET(req: NextRequest, { params }: P) {
        FROM orders WHERE id = $1`, [Number(raw)]
     );
     if (!o) throw new PosError("El pedido no existe", 404);
-    if (o.status === "completed") throw new PosError(`El pedido #${o.id} ya está completado`, 409);
-    if (o.status === "cancelled") throw new PosError(`El pedido #${o.id} está cancelado: reactivalo antes de armar la venta`, 409);
+
+    // ¿Ya se pasó a venta? (la venta queda anotada "Pedido web #N")
+    const { rows: [ya] } = await pool.query(
+      `SELECT id FROM sales WHERE status = 'completed' AND notes ~ ('^Pedido web #' || $1::text || '( |$)') LIMIT 1`, [o.id]
+    );
+    if (ya) throw new PosError(`El pedido #${o.id} ya se pasó a venta (venta #${ya.id})`, 409);
 
     const items: { id: number; qty: number; name: string; price: number }[] = Array.isArray(o.items) ? o.items : [];
     const qtyById = new Map<number, number>();
@@ -50,10 +54,12 @@ export async function GET(req: NextRequest, { params }: P) {
       if (!p) { missing.push(it.name); continue; }
       if (seen.has(id)) continue;
       seen.add(id);
-      const reserved = qtyById.get(id) || 0;
+      const qty = qtyById.get(id) || 0;
+      // Lo que el pedido tiene reservado vuelve al cobrar (salvo que esté cancelado: ya se devolvió)
+      const reserved = o.status === "cancelled" ? 0 : qty;
       lines.push({
         product: { ...p, stock_quantity: p.stock_quantity + reserved },
-        quantity: reserved,
+        quantity: qty,
         order_price: Number(it.price) || 0,
       });
     }

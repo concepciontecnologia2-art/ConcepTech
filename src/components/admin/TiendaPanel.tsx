@@ -780,9 +780,11 @@ ${lines}
                       <span className="tp-chev">{open?"▴":"▾"}</span>
                     </button>
                     {/* Pasa el pedido a "Ventas" (productos, cliente y lista de precios). Al cobrar, queda Completado y pagado. */}
-                    {(o.status==="pending"||o.status==="confirmed") ? (
-                      <button className="tp-btn tp-armar" onClick={()=>router.push(`/admin/ventas?pedido=${o.id}`)}>🛒 Armar venta</button>
-                    ) : <span className="tp-armar-ph" />}
+                    {/* En todos los pedidos. Si ya se pasó a venta, el sistema avisa y no la duplica. */}
+                    <button className="tp-btn tp-armar" onClick={()=>{
+                      if (o.status==="cancelled" && !confirm(`El pedido #${o.id} está cancelado. ¿Armar la venta igual?`)) return;
+                      router.push(`/admin/ventas?pedido=${o.id}`);
+                    }}>🛒 Armar venta</button>
                     </div>
                     {open&&(
                       <div className="tp-odetail">

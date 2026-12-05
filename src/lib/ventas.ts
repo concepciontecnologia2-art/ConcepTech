@@ -92,13 +92,19 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     if (opt.pedidoId) {
       const { rows: [o] } = await c.query(`SELECT id, status, items FROM orders WHERE id = $1 FOR UPDATE`, [opt.pedidoId]);
       if (!o) throw new PosError("El pedido web ya no existe", 404);
-      if (o.status === "completed") throw new PosError(`El pedido #${o.id} ya se pasó a venta (está completado)`, 409);
-      if (o.status === "cancelled") throw new PosError(`El pedido #${o.id} está cancelado`, 409);
+
+    // ¿Ya se pasó a venta? (la venta queda anotada "Pedido web #N")
+    const { rows: [ya] } = await c.query(
+      `SELECT id FROM sales WHERE status = 'completed' AND notes ~ ('^Pedido web #' || $1::text || '( |$)') LIMIT 1`, [o.id]
+    );
+    if (ya) throw new PosError(`El pedido #${o.id} ya se pasó a venta (venta #${ya.id})`, 409);
+      // Un pedido cancelado ya devolvió su stock: en ese caso no hay nada reservado para devolver
       const res = new Map<number, number>();
       for (const it of (Array.isArray(o.items) ? o.items : [])) {
         const id = Number(it.id), qty = Number(it.qty);
         if (Number.isInteger(id) && qty > 0) res.set(id, (res.get(id) || 0) + qty);
       }
+      if (o.status === "cancelled") res.clear();
       for (const id of [...res.keys()].sort((a, b) => a - b)) {
         const qty = res.get(id)!;
         const { rows: [u] } = await c.query(
