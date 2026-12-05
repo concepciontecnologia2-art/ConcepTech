@@ -20,7 +20,7 @@ type Data = {
     id: number; status: string; created_at: string; price_list: string; seller_name: string | null;
     subtotal: number; discount: number; total: number; customer_name: string | null; customer_doc: string | null; customer_address?: string | null;
     customer_phone?: string | null;
-    items: { name: string; quantity: number; unit_price: number; subtotal: number; code?: string | null }[];
+    items: { name: string; quantity: number; unit_price: number; subtotal: number; code?: string | null; rapido?: boolean }[];
     payments: { method: "cash" | "transfer"; amount: number }[];
   };
   business: { name: string; phone: string; address: string; cuit?: string; header: string; footer: string; iva?: string; iibb?: string; inicio?: string };
@@ -51,7 +51,7 @@ const money = (n: number) =>
   "$ " + new Intl.NumberFormat("es-AR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n || 0);
 
 // Ancho imprimible: 80 mm → 72 mm · 58 mm → 48 mm. Letra: chica / normal / grande.
-const FONT = { chica: 12, normal: 13, grande: 15 } as const;
+const FONT = { chica: 11, normal: 12, grande: 14 } as const;
 // Tamaño de la hoja = ancho del rollo × alto del ticket (medido en pantalla).
 // Así Chrome no usa A4: en la térmica sale del largo justo y en PDF queda del tamaño del ticket.
 const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
@@ -206,7 +206,7 @@ export default function TicketPage() {
               // Cantidad al lado del nombre; si son varias, abajo el precio de cada una
               <div key={i} className="it">
                 <span className="q">{it.quantity}</span>
-                <span className="n">{it.name}</span>
+                <span className="n">{it.name}{it.rapido && <span className="small"> (art. rápido)</span>}</span>
                 <span className="p">{money(it.subtotal)}</span>
                 {it.quantity > 1 && <span className="cu small">c/u {money(it.unit_price)}</span>}
               </div>
@@ -319,7 +319,7 @@ function HojaA4({ data, autoPrint, publicView, prueba }: { data: Data; autoPrint
             </thead>
             <tbody>
               {s.items.map((it, i) => (
-                <tr key={i}><td>{it.code || "—"}</td><td>{it.name}</td><td className="n">{it.quantity}</td>
+                <tr key={i}><td>{it.rapido ? "Rápido" : it.code || "—"}</td><td>{it.name}{it.rapido && <small> (artículo rápido)</small>}</td><td className="n">{it.quantity}</td>
                     <td className="n">{money(it.unit_price)}</td><td className="n">{money(it.subtotal)}</td></tr>
               ))}
             </tbody>

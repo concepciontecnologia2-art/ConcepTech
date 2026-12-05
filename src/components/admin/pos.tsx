@@ -585,7 +585,11 @@ export function OpenCash({ onOpened }: { onOpened: () => void }) {
 // ═══════════════════════════════════════════════════════════════════
 // PANTALLA DE VENTA
 // ═══════════════════════════════════════════════════════════════════
-export function SaleScreen({ onSold }: { onSold: () => void }) {
+export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
+  onSold: () => void;
+  /** Pedido web a pasar a venta (Tienda web → Pedidos → "Armar venta") */
+  pedidoId?: number | null; onPedidoDone?: () => void;
+}) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [searching, setSearching] = useState(false);
@@ -609,6 +613,9 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   const [lastAdded, setLastAdded] = useState<number | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const quickSeq = useRef(0);
+  // Venta armada desde un pedido web: al cobrar, el pedido queda Completado y pagado
+  const [pedido, setPedido] = useState<{ id: number; customer_name: string; total: number; missing: string[]; changed: string[] } | null>(null);
+  const [pedidoErr, setPedidoErr] = useState("");
   const cartRef = useRef<HTMLDivElement>(null);
   // Cuando llega (o cambia) la configuración, se aplican sus valores si la venta todavía está vacía
   const cartEmpty = cart.length === 0;
@@ -620,6 +627,33 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
   }, [cfgLoaded, config.pos_print, config.pos_price_list, config.pos_payment]);
   const searchRef = useRef<HTMLInputElement>(null);
   const reqId = useRef(0);
+
+  // Pedido web → se cargan sus productos, el cliente y la lista de precios (una vez por pedido)
+  const pedidoCargado = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pedidoId || !cfgLoaded || pedidoCargado.current === pedidoId) return;
+    pedidoCargado.current = pedidoId;
+    setPedidoErr("");
+    api(`/api/orders/${pedidoId}/venta`).then((d) => {
+      if (cart.length && !confirm(`Hay una venta a medio cargar. ¿Reemplazarla por el pedido web #${d.order.id}?`)) {
+        onPedidoDone?.(); return;
+      }
+      const list: "retail" | "wholesale" = d.order.sale_type === "wholesale" ? "wholesale" : "retail";
+      const lines: CartLine[] = d.lines.map((l: any) => ({ product: l.product, quantity: l.quantity }));
+      // Si el precio cambió desde que se hizo el pedido, se avisa (la venta usa el precio de hoy)
+      const changed = d.lines
+        .filter((l: any) => l.order_price && Math.abs((list === "wholesale" ? l.product.price_wholesale : l.product.price_retail) - l.order_price) > 0.009)
+        .map((l: any) => l.product.name);
+      setCart(lines);
+      setPriceList(list);
+      setCustomer(d.customer ? { id: d.customer.id, name: d.customer.name, phone: d.customer.phone, customer_type: d.customer.customer_type } : null);
+      setDiscInput(""); setReceived(""); setTransferPart("");
+      setPedido({ id: d.order.id, customer_name: d.order.customer_name, total: d.order.total, missing: d.missing || [], changed });
+      setMsg(null);
+    }).catch((e) => { setPedidoErr(e.message); onPedidoDone?.(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedidoId, cfgLoaded]);
+  const quitarPedido = () => { setPedido(null); setCart([]); setCustomer(null); onPedidoDone?.(); pedidoCargado.current = null; };
   // Después de agregar, la búsqueda queda escrita (y seleccionada) y la lista se oculta
   // para no tapar el carrito; Enter, ↓ o un clic la vuelven a mostrar.
   const [showRes, setShowRes] = useState(true);
@@ -694,6 +728,7 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
 
   const reset = () => {
     setQ(""); setResults([]); setShowRes(true);
+    if (pedido) { setPedido(null); onPedidoDone?.(); }
     setCart([]); setDiscInput(""); setDiscMode("$"); setReceived(""); setTransferPart(""); setPayMode(config.pos_payment); setPriceList(config.pos_price_list); setCustomer(null);
   };
   // Cliente mayorista → pasa solo a lista mayorista
@@ -724,11 +759,13 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
             ? { quick: true, name: l.product.name, price: l.product.price_retail, quantity: l.quantity }
             : { product_id: l.product.id, quantity: l.quantity }),
           price_list: priceList, discount, payments, customer_id: customer?.id ?? null,
+          ...(pedido ? { pedido_id: pedido.id } : {}),
         }),
       });
       const vuelto = change && change > 0 ? ` · Vuelto: ${fmt(change)}` : "";
       const quien = customer ? ` a ${customer.name}` : "";
-      setMsg({ ok: true, text: `Venta #${sale.id}${quien} registrada por ${fmt(sale.total)}${vuelto}`, saleId: sale.id });
+      const ped = pedido ? ` · Pedido web #${pedido.id} completado` : "";
+      setMsg({ ok: true, text: `Venta #${sale.id}${quien} registrada por ${fmt(sale.total)}${vuelto}${ped}`, saleId: sale.id });
       if (autoTicket) printTicket(sale.id);
       if (sendWa) setShareId(sale.id);   // se abre la ventana para mandar el ticket por WhatsApp
       reset();
@@ -869,6 +906,19 @@ export function SaleScreen({ onSold }: { onSold: () => void }) {
             </div>
           </div>
         </div>
+
+        {pedidoErr && <div className="ped-banner err">No se pudo armar la venta del pedido: {pedidoErr}</div>}
+        {pedido && (
+          <div className="ped-banner">
+            <div>
+              <b>🛒 Venta del pedido web #{pedido.id}</b> · {pedido.customer_name} · el pedido era de {fmt(pedido.total)}
+              <div className="ped-sub">Revisá los productos y cobrá: el pedido queda <b>Completado y pagado</b>. El stock que el pedido tenía reservado se usa para esta venta.</div>
+              {pedido.missing.length > 0 && <div className="ped-warn">No están más en el sistema (no se cargaron): {pedido.missing.join(", ")}</div>}
+              {pedido.changed.length > 0 && <div className="ped-warn">Cambió el precio desde el pedido (se cobra el de hoy): {pedido.changed.join(", ")}</div>}
+            </div>
+            <button onClick={quitarPedido} className="ped-x">Quitar pedido</button>
+          </div>
+        )}
 
         <div style={{ ...card, padding: 0 }} className="pos-cart">
           <div className="cart-head">
@@ -1312,7 +1362,7 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
                       <button onClick={() => printTicket(x.id, "ticket")}>🧾 Imprimir ticket</button>
                       <button onClick={() => printTicket(x.id, "a4")}>📄 Imprimir hoja A4</button>
                       {todas && x.status === "completed" && (
-                        <button onClick={() => openEdit(x)}>✎ Cambiar pago o cliente</button>
+                        <button onClick={() => openEdit(x)}>✎ Editar venta</button>
                       )}
                       {x.status === "completed" && (
                         <button className="red" onClick={() => { setVoiding(x); setReason(""); setErr(""); }}>✕ Anular venta</button>
@@ -1344,8 +1394,25 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
           setEdPays((ps) => ps.map((p, k) => (k === i ? { ...p, ...v } : p)));
         return (
           <Modal onClose={() => setEditing(null)}>
-            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Cambiar venta #{editing.id}</h3>
+            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>Editar venta #{editing.id}</h3>
             <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>{fmtWhen(editing.created_at)} · Total {fmt(editing.total)}</p>
+
+            <label style={label}>PRODUCTOS</label>
+            <div className="ed-items">
+              {editing.items.map((i, k) => (
+                <div key={k} className="ed-item">
+                  <span className="q">{i.quantity}×</span>
+                  <span className="n">{i.name}</span>
+                  <span className="p">{fmt(i.subtotal)}</span>
+                  {i.id ? (
+                    <button onClick={() => { const s = editing; setEditing(null); openItemVoid(s, i); }} title="Sacar este producto de la venta (vuelve al stock)">
+                      {i.quantity > 1 ? "Quitar…" : "Quitar"}
+                    </button>
+                  ) : <span />}
+                </div>
+              ))}
+            </div>
+            <p style={{ fontSize: 12, color: "#888", margin: "6px 0 14px" }}>Al quitar un producto vuelve al stock y se descuenta del total. Si es el único, se anula la venta.</p>
 
             <label style={label}>FORMA DE PAGO</label>
             <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
@@ -1694,6 +1761,18 @@ export const POS_CSS = `
   .sl-acts .sl-print:hover{background:#f2f4f7}
   .sl-acts .sl-wa{background:#dcfce7;border-color:#86efac;color:#15803d}
   .sl-print2{display:flex;gap:8px;flex-wrap:wrap;padding-top:8px}
+  .ed-items{border:1px solid #e5e7eb;border-radius:10px;max-height:34vh;overflow-y:auto}
+  .ed-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid #f1f5f9;font-size:13px}
+  .ed-item:last-child{border-bottom:0}
+  .ed-item .q{color:#667085;font-weight:600}
+  .ed-item .p{font-weight:700;white-space:nowrap}
+  .ed-item button{padding:4px 9px;border-radius:7px;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+  .ed-item button:hover{background:#fef2f2}
+  .ped-banner{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13.5px;margin-bottom:10px}
+  .ped-banner.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+  .ped-sub{font-size:12.5px;color:#334155;margin-top:3px}
+  .ped-warn{font-size:12.5px;color:#92400e;margin-top:4px}
+  .ped-x{flex:none;padding:6px 10px;border-radius:8px;border:1px solid #bfdbfe;background:#fff;color:#1e3a8a;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
   .sl-range{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
   .sl-dates{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#667085;margin-left:auto}
   .sl-dates input{width:142px}

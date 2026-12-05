@@ -4,6 +4,7 @@
 // Solo vender: buscar/escanear, cobrar e imprimir el ticket.
 // Los totales de la caja NO se muestran acá (están en Caja, solo admin).
 //   ?vista=ventas → abre "Ventas de hoy"
+//   ?pedido=ID    → arma la venta con los productos de ese pedido web (Tienda web → Pedidos → "Armar venta")
 // ═══════════════════════════════════════════════════════════════════
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -50,9 +51,12 @@ function Ventas() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  const [pedidoId, setPedidoId] = useState<number | null>(null);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("vista") === "ventas") setView("ventas");
+    const ped = q.get("pedido");
+    if (ped && /^\d{1,9}$/.test(ped)) { setPedidoId(Number(ped)); setView("venta"); }
     if (q.toString()) window.history.replaceState(null, "", "/admin/ventas");
   }, []);
 
@@ -120,7 +124,7 @@ function Ventas() {
 
       <section className="caja-main">
         {/* La venta se mantiene montada para no perder el carrito al cambiar de vista */}
-        <div style={{ display: view === "venta" ? "block" : "none" }}><SaleScreen onSold={changed} /></div>
+        <div style={{ display: view === "venta" ? "block" : "none" }}><SaleScreen onSold={changed} pedidoId={pedidoId} onPedidoDone={() => setPedidoId(null)} /></div>
         {view === "ventas" && <SalesList refreshKey={refreshKey} onChange={changed} canVoid={false} />}
       </section>
     </div>

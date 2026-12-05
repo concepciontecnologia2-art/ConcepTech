@@ -22,6 +22,10 @@ export type VentaOpciones = {
   methods?: string[];
   /** exigir cliente (ej.: venta a cuenta corriente) */
   requireCustomer?: boolean;
+  /** Venta armada desde un pedido web: el pedido ya había descontado el stock al hacerse.
+   *  Dentro de la transacción se devuelve lo reservado, se descuenta lo que se vende y el pedido
+   *  queda "Completado" y pagado. */
+  pedidoId?: number | null;
   /** se ejecuta dentro de la misma transacción, después de grabar la venta */
   after?: (c: PoolClient, sale: { id: number; total: number; customer_id: number | null }) => Promise<void>;
 };
@@ -83,6 +87,34 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     const sessionId = await getOpenSessionId(c, "FOR SHARE");
     if (!sessionId) throw new PosError("No hay una caja abierta. Abrí la caja para vender.", 409);
 
+    // Pedido web → venta: se devuelve al stock lo que el pedido tenía reservado
+    let notaPedido = "";
+    if (opt.pedidoId) {
+      const { rows: [o] } = await c.query(`SELECT id, status, items FROM orders WHERE id = $1 FOR UPDATE`, [opt.pedidoId]);
+      if (!o) throw new PosError("El pedido web ya no existe", 404);
+      if (o.status === "completed") throw new PosError(`El pedido #${o.id} ya se pasó a venta (está completado)`, 409);
+      if (o.status === "cancelled") throw new PosError(`El pedido #${o.id} está cancelado`, 409);
+      const res = new Map<number, number>();
+      for (const it of (Array.isArray(o.items) ? o.items : [])) {
+        const id = Number(it.id), qty = Number(it.qty);
+        if (Number.isInteger(id) && qty > 0) res.set(id, (res.get(id) || 0) + qty);
+      }
+      for (const id of [...res.keys()].sort((a, b) => a - b)) {
+        const qty = res.get(id)!;
+        const { rows: [u] } = await c.query(
+          `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 RETURNING stock_quantity`, [qty, id]
+        );
+        if (u) {
+          await c.query(
+            `INSERT INTO stock_movements (product_id, quantity_change, stock_before, stock_after, type, reference_id, notes)
+             VALUES ($1, $2, $3, $4, 'adjustment', $5, $6)`,
+            [id, qty, u.stock_quantity - qty, u.stock_quantity, o.id, `Pedido web #${o.id} pasa a venta (vuelve lo reservado)`]
+          );
+        }
+      }
+      notaPedido = `Pedido web #${o.id}`;
+    }
+
     // Bloquea los productos (ordenados por id para evitar deadlocks)
     const { rows: products } = ids.length ? await c.query(
       `SELECT id, name, stock_quantity, price_retail, price_wholesale, cost_price
@@ -117,7 +149,7 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
       [sessionId, customerId, priceList,
        fromCents(subtotalCents), fromCents(discountCents), fromCents(totalCents),
-       b.notes ? String(b.notes).slice(0, 500) : null, opt.seller]
+       [notaPedido, b.notes ? String(b.notes) : ""].filter(Boolean).join(" · ").slice(0, 500) || null, opt.seller]
     );
 
     for (const l of lines) {
@@ -154,6 +186,9 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     }
 
     const sale = { id: s.id as number, created_at: s.created_at, total: fromCents(totalCents), customer_id: customerId };
+    if (opt.pedidoId) {
+      await c.query(`UPDATE orders SET status = 'completed', paid = TRUE, updated_at = NOW() WHERE id = $1`, [opt.pedidoId]);
+    }
     if (opt.after) await opt.after(c, sale);
     return sale;
   });

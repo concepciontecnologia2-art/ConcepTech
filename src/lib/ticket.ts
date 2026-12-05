@@ -11,7 +11,9 @@ export async function getTicketData(id: number) {
               NULLIF(cu.phone, '') AS customer_phone,
               COALESCE((SELECT json_agg(json_build_object('name', si.product_name, 'quantity', si.quantity,
                           'unit_price', si.unit_price::float, 'subtotal', si.subtotal::float,
-                          'code', COALESCE(NULLIF(p.sku, ''), si.product_id::text)) ORDER BY si.id)
+                          'code', COALESCE(NULLIF(p.sku, ''), si.product_id::text),
+                          -- Artículo rápido (F10): se vendió sin estar cargado → sin artículo y sin costo
+                          'rapido', si.product_id IS NULL AND si.unit_cost IS NULL) ORDER BY si.id)
                         FROM sale_items si LEFT JOIN products p ON p.id = si.product_id
                         WHERE si.sale_id = s.id), '[]') AS items,
               COALESCE((SELECT json_agg(json_build_object('method', method, 'amount', amount::float) ORDER BY id)

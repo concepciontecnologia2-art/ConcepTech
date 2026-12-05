@@ -804,6 +804,11 @@ ${lines}
                             </button>
                           </div>
                           <div className="tp-oacts">
+                            {(o.status==="pending"||o.status==="confirmed") && (
+                              // Pasa el pedido a "Ventas" con sus productos, el cliente y la lista de precios.
+                              // Al cobrar, el pedido queda Completado y pagado.
+                              <button className="tp-btn tp-armar" onClick={()=>router.push(`/admin/ventas?pedido=${o.id}`)}>🛒 Armar venta</button>
+                            )}
                             <button className="tp-btn wa" onClick={()=>sendFactWsp(o)}>Enviar por WhatsApp</button>
                             <button className="tp-btn" onClick={()=>downloadFact(o)}>Descargar comprobante</button>
                           </div>
@@ -1264,6 +1269,7 @@ const CSS = `
 .tp-seg button{padding:8px;border-radius:9px;border:1px solid #e5e7eb;background:#fff;color:#4b5563;font-size:12.5px;font-weight:600;cursor:pointer}
 .tp-seg button.on{font-weight:700}
 .tp-oacts{display:grid;gap:6px}
+.tp-armar{background:#0f4c8a!important;border-color:#0f4c8a!important;color:#fff!important;font-weight:700}
 
 /* Resumen */
 .tp-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}

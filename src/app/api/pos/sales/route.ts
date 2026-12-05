@@ -126,7 +126,9 @@ export async function POST(req: NextRequest) {
   try {
     const b = await req.json().catch(() => ({}));
     const seller = getSessionUser(req)?.name?.slice(0, 80) || null;
-    const { customer_id: _c, ...sale } = await registrarVenta(b, { seller });
+    // pedido_id: venta armada desde un pedido de la tienda web (Pedidos → "Armar venta")
+    const pedidoId = /^\d{1,9}$/.test(String(b.pedido_id ?? "")) ? Number(b.pedido_id) : null;
+    const { customer_id: _c, ...sale } = await registrarVenta(b, { seller, pedidoId });
     return NextResponse.json(sale, { status: 201 });
   } catch (e) { return errorResponse(e); }
 }
