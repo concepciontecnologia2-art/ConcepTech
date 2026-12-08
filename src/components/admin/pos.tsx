@@ -307,8 +307,7 @@ function ConfirmCharge(p: {
         {row("Forma de pago", pago)}
         {p.change !== null && p.change > 0 && row("Vuelto", fmt(p.change), "#059669")}
         <p style={{ fontSize: 12, color: "#667085", marginTop: 10 }}>
-          {p.sendWa ? "Después se abre la ventana para mandar el ticket por WhatsApp." : "Se cobra sin enviar el ticket."}
-          {p.print ? " También se imprime el ticket." : ""}
+          {p.sendWa ? "Se imprime el ticket y después se abre la ventana para mandarlo por WhatsApp." : "Se imprime el ticket."}
         </p>
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
           <button onClick={p.onCancel} style={{ ...btn("gray"), flex: "0 0 auto", padding: "11px 16px" }}>Volver <span style={{ fontSize: 11, opacity: .6 }}>Esc</span></button>
@@ -609,7 +608,8 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   const [msg, setMsg] = useState<{ ok: boolean; text: string; saleId?: number } | null>(null);
   const [shareId, setShareId] = useState<number | null>(null);
   const [sentIds, setSentIds] = useState<Set<number>>(new Set());   // tickets ya mandados por WhatsApp
-  const [autoTicket, setAutoTicket] = useState(config.pos_print);
+  // Al cobrar SIEMPRE se imprime el ticket (pedido del cliente: un solo botón, sin "Imprimir: Sí/No")
+  const autoTicket = true;
   const [lastAdded, setLastAdded] = useState<number | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const quickSeq = useRef(0);
@@ -621,7 +621,6 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   const cartEmpty = cart.length === 0;
   useEffect(() => {
     if (!cfgLoaded) return;
-    setAutoTicket(config.pos_print);
     if (cartEmpty) { setPriceList(config.pos_price_list); setPayMode(config.pos_payment); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfgLoaded, config.pos_print, config.pos_price_list, config.pos_payment]);
@@ -782,7 +781,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (document.querySelector(".mo")) return; // hay una ventana abierta
-      if (e.key === "F2" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); askCharge(true); }
+      if (e.key === "F2" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) { e.preventDefault(); askCharge(false); }
       if (e.key === "F10") { e.preventDefault(); setQuickOpen(true); }
       // Teclas + y −: suben o bajan la cantidad del último producto agregado.
       // Sirven las del teclado numérico y también las + y − comunes (las notebooks sin teclado numérico
@@ -1007,27 +1006,20 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
           </div>
         )}
 
-        <button onClick={() => askCharge(true)} disabled={!canCharge}
-          style={{ ...btn("primary"), width: "100%", padding: "12px 14px", fontSize: 16, fontWeight: 800, opacity: canCharge ? 1 : .5,
+        {/* Un solo botón para cobrar: cobra e imprime el ticket (F2) */}
+        <button onClick={() => askCharge(false)} disabled={!canCharge}
+          style={{ ...btn("primary"), width: "100%", padding: "13px 14px", fontSize: 17, fontWeight: 800, opacity: canCharge ? 1 : .5,
                    background: "#16a34a", borderColor: "#16a34a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
           <span>{busy ? "Registrando…" : `Cobrar ${fmt(total)}`}</span>
-          {!busy && <span style={{ fontSize: 12, fontWeight: 600, opacity: .9 }}>y enviar ticket por WhatsApp</span>}
+          {!busy && <span style={{ fontSize: 12, fontWeight: 600, opacity: .9 }}>e imprimir el ticket</span>}
         </button>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", marginTop: 8, gap: 8 }}>
-          <button onClick={() => askCharge(false)} disabled={!canCharge}
-            style={{ padding: "11px 8px", borderRadius: 9, border: "1px solid #d0d5dd", background: "#fff", fontSize: 13, fontWeight: 700, color: canCharge ? "#344054" : "#c0c4cc", cursor: canCharge ? "pointer" : "default", fontFamily: "inherit" }}>
-            Cobrar sin enviar
-          </button>
-          {/* Imprimir el ticket al cobrar: botón grande que queda prendido o apagado (se recuerda) */}
-          <button type="button" aria-pressed={autoTicket} onClick={() => setAutoTicket(!autoTicket)}
-            title="Si está prendido, al cobrar se imprime el ticket"
-            style={{ padding: "11px 8px", borderRadius: 9, fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit",
-                     display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-                     border: autoTicket ? "2px solid #1c5799" : "1px solid #d0d5dd", background: autoTicket ? "#e3eefb" : "#fff", color: autoTicket ? "#0f4c8a" : "#475467" }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            Imprimir: {autoTicket ? "Sí" : "No"}
-          </button>
-        </div>
+
+        {/* Si el cliente quiere el ticket por WhatsApp: cobra, imprime y abre la ventana para mandarlo */}
+        <button onClick={() => askCharge(true)} disabled={!canCharge} className="pos-cobrar-wa"
+          style={{ opacity: canCharge ? 1 : .5, cursor: canCharge ? "pointer" : "default" }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.3c0-.1-.2-.2-.4-.3z"/></svg>
+          Cobrar y mandar ticket por WhatsApp
+        </button>
 
         {/* Módulos opcionales (por ejemplo, venta a cuenta corriente) */}
         <Slot name="pos.cobro"
@@ -1768,6 +1760,9 @@ export const POS_CSS = `
   .ed-item .p{font-weight:700;white-space:nowrap}
   .ed-item button{padding:4px 9px;border-radius:7px;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
   .ed-item button:hover{background:#fef2f2}
+  .pos-cobrar-wa{width:100%;margin-top:10px;padding:13px 14px;border-radius:10px;border:2px solid #22c55e;background:#f0fdf4;color:#15803d;
+    font-size:15px;font-weight:800;font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px}
+  .pos-cobrar-wa:not(:disabled):hover{background:#dcfce7}
   .ped-banner{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13.5px;margin-bottom:10px}
   .ped-banner.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
   .ped-sub{font-size:12.5px;color:#334155;margin-top:3px}

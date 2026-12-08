@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     // Costo de cada línea: el guardado al vender; si es una venta vieja, el costo actual del producto
     const COST = `si.quantity * COALESCE(si.unit_cost, p.cost_price)`;
 
-    const [summary, pay, cost, mov, movList, web, byDay, bySeller, byCat, top, sessions, capital, capitalByCat, patSet, porLlegar] = await Promise.all([
+    const [summary, pay, cost, mov, movList, web, byDay, bySeller, byCat, top, sessions, capital, capitalByCat, patSet, porLlegar, losses] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) FILTER (WHERE status = 'completed')::int                  AS count,
                 COALESCE(SUM(total) FILTER (WHERE status = 'completed'), 0)::float    AS total,
@@ -151,11 +151,20 @@ export async function GET(req: NextRequest) {
          FROM supplier_orders o JOIN supplier_order_items oi ON oi.order_id = o.id
          LEFT JOIN products p ON p.id = oi.product_id
          WHERE o.status = 'sent'`),
+      // Pérdidas (rotos, devueltos, mal estado…) al costo. Si todavía no se corrió el SQL 19, da cero.
+      pool.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(quantity), 0)::int AS units,
+                COALESCE(SUM(quantity * unit_cost), 0)::float AS cost
+         FROM stock_losses
+         WHERE voided_at IS NULL
+           AND created_at >= ($1::date)::timestamp AT TIME ZONE $3
+           AND created_at <  ($2::date + 1)::timestamp AT TIME ZONE $3`, P)
+        .catch((e: any) => { if (e?.code === "42P01") return { rows: [{ count: 0, units: 0, cost: 0 }] }; throw e; }),
     ]);
     const setting = (k: string) => patSet.rows.find((r: any) => r.key === k);
     const numSetting = (k: string) => { const n = Number(setting(k)?.value); return Number.isFinite(n) ? n : 0; };
 
-    const s = summary.rows[0], c = cost.rows[0], m = mov.rows[0];
+    const s = summary.rows[0], c = cost.rows[0], m = mov.rows[0], lo = losses.rows[0];
     const gross = s.total - c.cost;
     return NextResponse.json({
       desde, hasta,
@@ -166,7 +175,8 @@ export async function GET(req: NextRequest) {
       margin: s.total > 0 ? gross / s.total : 0,
       missing_cost: { units: c.units_without_cost, sales: c.sales_without_cost },
       movements: { ...m, list: movList.rows },
-      net: gross - m.expense,
+      losses: lo,
+      net: gross - m.expense - lo.cost,
       web: web.rows[0],
       byDay: byDay.rows,
       bySeller: bySeller.rows,

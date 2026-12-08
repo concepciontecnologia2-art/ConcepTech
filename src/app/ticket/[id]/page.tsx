@@ -24,7 +24,7 @@ type Data = {
     payments: { method: "cash" | "transfer"; amount: number }[];
   };
   business: { name: string; phone: string; address: string; cuit?: string; header: string; footer: string; iva?: string; iibb?: string; inicio?: string };
-  print?: { width: 58 | 80; font: "chica" | "normal" | "grande"; copies: 1 | 2 | 3; format?: "ticket" | "a4" };
+  print?: { width: 58 | 80; font: "chica" | "normal" | "grande"; bold?: boolean; copies: 1 | 2 | 3; format?: "ticket" | "a4" };
 };
 
 // Ticket de prueba (Configuración → "Imprimir ticket de prueba")
@@ -40,7 +40,7 @@ function sampleData(cfg: any): Data {
             payments: [{ method: "cash", amount: 18500 }] },
     business: { name: cfg.business_name, phone: cfg.ticket_phone, address: cfg.ticket_address, cuit: cfg.ticket_cuit,
                 header: cfg.ticket_header, footer: cfg.ticket_footer, iva: cfg.ticket_iva, iibb: cfg.ticket_iibb, inicio: cfg.ticket_inicio },
-    print: { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies, format: cfg.print_format },
+    print: { width: cfg.ticket_width_mm, font: cfg.ticket_font, bold: cfg.ticket_bold, copies: cfg.ticket_copies, format: cfg.print_format },
   };
 }
 
@@ -51,25 +51,36 @@ const money = (n: number) =>
   "$ " + new Intl.NumberFormat("es-AR", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n || 0);
 
 // Ancho imprimible: 80 mm → 72 mm · 58 mm → 48 mm. Letra: chica / normal / grande.
-const FONT = { chica: 11, normal: 12, grande: 14 } as const;
+const FONT = { chica: 10, normal: 11, grande: 13 } as const;
 // Tamaño de la hoja = ancho del rollo × alto del ticket (medido en pantalla).
 // Así Chrome no usa A4: en la térmica sale del largo justo y en PDF queda del tamaño del ticket.
-const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null) => {
-  const px = FONT[f] ?? 12, inner = w === 58 ? 48 : 72;
+const css = (w: 58 | 80, f: keyof typeof FONT, altoMm: number | null, bold = false) => {
+  const px = FONT[f] ?? 11, inner = w === 58 ? 48 : 72;
   return CSS.replace("__PAGE__", `${w}mm ${altoMm ?? 297}mm`).replace("__INNER__", `${inner}mm`).replace("__SCREEN__", `${w}mm`)
-    .replace("__FS__", `${px}px`).replace("__FSS__", `${px - 1}px`).replace("__FSN__", `${px + 4}px`).replace("__FST__", `${px + 5}px`);
+    .replace("__FW__", bold ? "700" : "400")
+    .replace("__FS__", `${px}px`).replace("__FSS__", `${px - 1}px`).replace("__FSN__", `${px + 3}px`).replace("__FST__", `${px + 4}px`);
 };
 
 const CSS = `
   @page { size: __PAGE__; margin: 0; }
   html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; overflow: visible !important; }
-  /* Letra negra y gruesa: en las térmicas, una letra fina (Courier) sale gris y cortada */
-  .tk { width: __INNER__; margin: 0 auto; padding: 1mm 0 2mm; font-family: Arial, Helvetica, sans-serif; font-size: __FS__; font-weight: 700;
-        line-height: 1.15; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; }
+  /* Formato como el del programa anterior: letra Tahoma/Verdana normal, negra pura (Configuración → Letra: Negrita si sale clarita) */
+  .tk { width: __INNER__; margin: 0 auto; padding: 1mm 0 2mm; font-family: Tahoma, Verdana, "DejaVu Sans", Arial, sans-serif; font-size: __FS__; font-weight: __FW__;
+        line-height: 1.25; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; text-rendering: geometricPrecision; }
   .tk * { color: #000 !important; }
   .c { text-align: center; }
-  .b { font-weight: 900; }
-  .name { font-size: __FSN__; font-weight: 900; letter-spacing: .02em; text-transform: uppercase; }
+  .b { font-weight: 700; }
+  .name { font-size: __FSN__; font-weight: 700; text-transform: uppercase; }
+  .gap { height: 2.2mm; }
+  .kv { display: grid; grid-template-columns: 46% 1fr; column-gap: 4px; }
+  .cols, .ln { display: grid; grid-template-columns: 4.5ch minmax(0, 1fr); column-gap: 4px; }
+  .ln { margin-top: 3px; }
+  .ln .n { overflow-wrap: anywhere; }
+  .pr { display: flex; justify-content: flex-end; gap: 10px; white-space: nowrap; }
+  .pr span { min-width: 15ch; text-align: right; }
+  .pr span:first-child { min-width: 0; }
+  .tot { margin: 6px 0 0 30%; }
+  .tot .row { margin: 1px 0; }
   .hr { border-top: 2px dashed #000; margin: 3px 0; }
   .row { display: flex; justify-content: space-between; gap: 6px; }
   .row > span:last-child { white-space: nowrap; text-align: right; }
@@ -83,7 +94,7 @@ const CSS = `
   .it .cu { grid-column: 2 / 4; }
   .it-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 5px; }
   .small { font-size: __FSS__; }
-  .total { font-size: __FST__; font-weight: 900; }
+  .total { font-size: __FST__; font-weight: 700; }
   .void { border: 2px solid #000; text-align: center; font-weight: 800; font-size: 15px; padding: 4px; margin: 6px 0; }
   .screen-bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 8px; padding: 10px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font-family: system-ui, sans-serif; }
   .screen-bar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #00B4D8; background: #00B4D8; color: #fff !important; font-weight: 700; cursor: pointer; font-size: 14px; }
@@ -93,6 +104,15 @@ const CSS = `
   .tk + .tk { break-before: page; page-break-before: always; }
   @media print { .screen-bar { display: none !important; } .tk + .tk { margin-top: 0; } }
 `;
+
+// "Forma de Pago" como en el programa anterior: CONTADO (efectivo), TRANSFERENCIA o las dos
+function formaPago(pays: { method: string; amount: number }[]) {
+  const m = Array.from(new Set(pays.map((p) => p.method)));
+  const n: Record<string, string> = { cash: "CONTADO", transfer: "TRANSFERENCIA", account: "CTA. CTE." };
+  if (!m.length) return "CONTADO";
+  if (m.length === 1) return n[m[0]] || m[0].toUpperCase();
+  return m.map((x) => (x === "transfer" ? "TRANSF." : n[x] || x.toUpperCase())).join(" + ");
+}
 
 export default function TicketPage() {
   const { id } = useParams<{ id: string }>();
@@ -160,6 +180,7 @@ export default function TicketPage() {
   const d = new Date(s.created_at);
   const date = d.toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric" });
   const time = d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const timeSec = d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   const units = s.items.reduce((n, i) => n + i.quantity, 0);
   type It = (typeof s.items)[number];
   const partes: It[][] = [];
@@ -170,7 +191,7 @@ export default function TicketPage() {
 
   return (
     <>
-      <style dangerouslySetInnerHTML={{ __html: css(pr.width, pr.font, altoMm) }} />
+      <style dangerouslySetInnerHTML={{ __html: css(pr.width, pr.font, altoMm, !!pr.bold) }} />
       {!autoPrint && (
         <div className="screen-bar">
           <button onClick={() => window.print()}>{publicView ? "Guardar / Imprimir" : "Imprimir"}</button>
@@ -182,67 +203,66 @@ export default function TicketPage() {
         const ultima = pi === partes.length - 1, varias = partes.length > 1;
         return (
           <div className="tk" key={`${copia}-${pi}`}>
-            <div className="c">
-              <div className="name">{b.name}</div>
-              {b.header && <div className="small" style={{ whiteSpace: "pre-line" }}>{b.header}</div>}
-              {(b.address || b.phone) && <div className="small">{[b.address, b.phone && `Tel: ${b.phone}`].filter(Boolean).join(" · ")}</div>}
-              {b.cuit && <div className="small">CUIT: {b.cuit}</div>}
-            </div>
-            <div className="hr" />
+            {/* Encabezado como el del programa anterior: alineado a la izquierda */}
+            <div className="name">{b.name}</div>
+            {b.header && <div style={{ whiteSpace: "pre-line" }}>{b.header}</div>}
+            {b.address && <div>{b.address}</div>}
+            {b.phone && <div>{b.phone}</div>}
+            {b.cuit && <div>CUIT: {b.cuit}</div>}
+            <div className="gap" />
             {prueba && <div className="void">TICKET DE PRUEBA</div>}
-            {pr.copies > 1 && !publicView && <div className="c small b">{copia === 0 ? "ORIGINAL" : `COPIA ${copia}`}</div>}
-            <div className="row" style={{ flexWrap: "wrap" }}><span className="b" style={{ whiteSpace: "nowrap" }}>Ticket N° {String(s.id).padStart(6, "0")}</span><span>{date} {time}</span></div>
+            {pr.copies > 1 && !publicView && <div className="b">{copia === 0 ? "ORIGINAL" : `COPIA ${copia}`}</div>}
+            <div className="kv"><span>REMITO X</span><span>Nº {String(s.id).padStart(6, "0")}</span></div>
+            <div className="kv"><span>Forma de Pago</span><span>{formaPago(s.payments)}</span></div>
+            <div className="kv"><span>{date}</span><span>{timeSec}</span></div>
             {varias && <div className="part">BOLETA {pi + 1} DE {partes.length}</div>}
-            {s.customer_name && <div>Cliente: {`${s.customer_name}${s.customer_doc ? ` (${s.customer_doc})` : ""}`}</div>}
-            {s.customer_name && s.customer_address && <div>Dirección: {s.customer_address}</div>}
+            <div className="gap" />
+            <div>Cliente</div>
+            <div>{s.customer_name ? `${s.customer_name.toUpperCase()}${s.customer_doc ? ` (${s.customer_doc})` : ""}` : "CONSUMIDOR FINAL"}</div>
+            {s.customer_name && s.customer_address && <div>{s.customer_address}</div>}
             {(s.seller_name || s.price_list === "wholesale") && (
-              <div>{[s.seller_name && `Atendió: ${s.seller_name}`, s.price_list === "wholesale" && "Mayorista"].filter(Boolean).join(" · ")}</div>
+              <div className="small">{[s.seller_name && `Atendió: ${s.seller_name}`, s.price_list === "wholesale" && "Mayorista"].filter(Boolean).join(" · ")}</div>
             )}
             {s.status === "voided" && <div className="void">VENTA ANULADA</div>}
-            <div className="hr" />
+            <div className="gap" />
 
-            <div className="it-h small"><span>Cant</span><span>Producto</span><span>Importe</span></div>
+            <div className="cols"><span>Cant.</span><span className="pr" style={{ justifyContent: "space-between" }}><span>Detalle</span><span style={{ display: "flex", gap: 10 }}><span>Precio</span><span>Total</span></span></span></div>
             {items.map((it, i) => (
-              // Cantidad al lado del nombre; si son varias, abajo el precio de cada una
-              <div key={i} className="it">
-                <span className="q">{it.quantity}</span>
-                <span className="n">{it.name}{it.rapido && <span className="small"> (art. rápido)</span>}</span>
-                <span className="p">{money(it.subtotal)}</span>
-                {it.quantity > 1 && <span className="cu small">c/u {money(it.unit_price)}</span>}
+              // Como el programa anterior: cantidad y nombre; abajo, a la derecha, precio y total
+              <div key={i}>
+                <div className="ln">
+                  <span>{it.quantity}</span>
+                  <span className="n">{it.name.toUpperCase()}{it.rapido && <span className="small"> (art. rápido)</span>}</span>
+                </div>
+                <div className="pr"><span>{money(it.unit_price)}</span><span>{money(it.subtotal)}</span></div>
               </div>
             ))}
 
-            <div className="hr" />
             {!ultima ? (
-              <>
+              <div className="tot">
                 <div className="row small"><span>{unidades(items)} {unidades(items) === 1 ? "artículo" : "artículos"}</span><span /></div>
                 <div className="row b"><span>Subtotal boleta {pi + 1}</span><span>{money(sumar(items))}</span></div>
-                <div className="hr" />
-                <div className="c small">Continúa en la boleta {pi + 2} de {partes.length}</div>
-              </>
+                <div className="small" style={{ marginTop: 4 }}>Continúa en la boleta {pi + 2} de {partes.length}</div>
+              </div>
             ) : (
-              <>
+              <div className="tot">
                 {varias && partes.map((p2, k) => (
                   <div key={k} className="row small"><span>Boleta {k + 1} ({p2.length} prod.)</span><span>{money(sumar(p2))}</span></div>
                 ))}
-                {varias && <div className="hr" />}
-                {varias && <div className="row small"><span>{units} artículos en {partes.length} boletas</span><span /></div>}
-                {s.discount > 0 && (
-                  <>
-                    <div className="row"><span>Subtotal</span><span>{money(s.subtotal)}</span></div>
-                    <div className="row"><span>{discountLabel(s.subtotal, s.discount)}</span><span>- {money(s.discount)}</span></div>
-                  </>
-                )}
-                <div className="row total"><span>{varias ? "TOTAL GENERAL" : "TOTAL"}</span><span>{money(s.total)}</span></div>
-                {!varias && <div className="small">{units} {units === 1 ? "artículo" : "artículos"}</div>}
-                {s.payments.map((p, i) => (
-                  <div key={i} className="row"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
+                <div className="row"><span>Subtotal</span><span>{money(s.subtotal)}</span></div>
+                <div className="row"><span>{s.discount > 0 ? discountLabel(s.subtotal, s.discount) : "Descuento"}</span><span>{money(s.discount)}</span></div>
+                <div className="row total"><span>{varias ? "Total general" : "Total"}</span><span>{money(s.total)}</span></div>
+                {s.payments.length > 1 && s.payments.map((p, i) => (
+                  <div key={i} className="row small"><span>{metodoLabel(p.method)}</span><span>{money(p.amount)}</span></div>
                 ))}
-                <div className="hr" />
-                <div className="c">
-                  {b.footer && <div className="b" style={{ whiteSpace: "pre-line" }}>{b.footer}</div>}
-                  <div className="small">No válido como factura</div>
-                </div>
+                <div className="row small"><span>{units} {units === 1 ? "artículo" : "artículos"}</span><span /></div>
+              </div>
+            )}
+            {ultima && (
+              <>
+                <div className="gap" />
+                {b.footer && <div style={{ whiteSpace: "pre-line" }}>{b.footer}</div>}
+                <div className="small">No válido como factura</div>
               </>
             )}
           </div>

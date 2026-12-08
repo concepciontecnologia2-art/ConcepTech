@@ -16,6 +16,7 @@ export type Config = {
   ticket_footer: string;
   ticket_width_mm: 58 | 80;            // ancho del rollo en mm
   ticket_font: "chica" | "normal" | "grande";
+  ticket_bold: boolean;                // letra del ticket en negrita (si en la térmica sale muy clarita)
   ticket_copies: 1 | 2 | 3;
   print_format: "ticket" | "a4";    // qué imprime el botón Imprimir: ticket de rollo u hoja A4
   ticket_iva: string;               // datos extra que salen en la hoja A4 (opcionales)
@@ -45,6 +46,7 @@ export const CONFIG_DEFAULTS: Config = {
   ticket_footer: "¡Gracias por su compra!",
   ticket_width_mm: 80,
   ticket_font: "normal",
+  ticket_bold: false,
   ticket_copies: 1,
   print_format: "ticket",
   ticket_iva: "",

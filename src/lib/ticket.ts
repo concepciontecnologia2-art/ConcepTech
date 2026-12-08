@@ -38,6 +38,6 @@ export async function getTicketData(id: number) {
     iibb: cfg.ticket_iibb,
     inicio: cfg.ticket_inicio,
   };
-  const print = { width: cfg.ticket_width_mm, font: cfg.ticket_font, copies: cfg.ticket_copies, format: cfg.print_format };
+  const print = { width: cfg.ticket_width_mm, font: cfg.ticket_font, bold: cfg.ticket_bold, copies: cfg.ticket_copies, format: cfg.print_format };
   return { sale, business, print };
 }

@@ -107,6 +107,10 @@ export default function ConfiguracionPage() {
                   <Seg value={f.ticket_font} onChange={(v) => set("ticket_font", v)}
                        options={[["chica", "Chica"], ["normal", "Normal"], ["grande", "Grande"]]} />
                 </Field>
+                <Field label="Letra del ticket" hint="Normal es como el programa anterior. Si en la impresora sale muy clarita, probá Negrita.">
+                  <Seg value={f.ticket_bold ? "b" : "n"} onChange={(v) => set("ticket_bold", v === "b")}
+                       options={[["n", "Normal"], ["b", "Negrita"]]} />
+                </Field>
                 <Field label="Copias por venta" hint="Con 2 o más sale «ORIGINAL» y «COPIA».">
                   <Seg value={f.ticket_copies} onChange={(v) => set("ticket_copies", v)}
                        options={[[1, "1"], [2, "2"], [3, "3"]]} />
@@ -164,8 +168,7 @@ export default function ConfiguracionPage() {
               <Field label="Forma de pago">
                 <Seg value={f.pos_payment} onChange={(v) => set("pos_payment", v)} options={[["cash", "Efectivo"], ["transfer", "Transferencia"]]} />
               </Field>
-              <Toggle label="Imprimir el ticket al cobrar" hint="Arranca con «Imprimir: Sí». En cada venta se puede apagar."
-                      value={f.pos_print} onChange={(v) => set("pos_print", v)} />
+              {/* El ticket se imprime siempre al cobrar (un solo botón en Ventas) */}
               <Toggle label="Pedir confirmación antes de cobrar" hint="La ventana «¿Cobrar $…?» antes de registrar la venta."
                       value={f.pos_confirm} onChange={(v) => set("pos_confirm", v)} />
               <Field label="WhatsApp en la compu"
@@ -226,7 +229,7 @@ export default function ConfiguracionPage() {
 
 // "Valores de fábrica" solo para la pestaña abierta: conserva lo de las otras pestañas
 const TAB_KEYS: Record<Tab, (keyof Config)[]> = {
-  ticket: ["print_format", "ticket_width_mm", "ticket_font", "ticket_copies", "business_name", "ticket_address", "ticket_phone", "ticket_cuit", "ticket_iva", "ticket_iibb", "ticket_inicio", "ticket_header", "ticket_footer"],
+  ticket: ["print_format", "ticket_width_mm", "ticket_font", "ticket_bold", "ticket_copies", "business_name", "ticket_address", "ticket_phone", "ticket_cuit", "ticket_iva", "ticket_iibb", "ticket_inicio", "ticket_header", "ticket_footer"],
   ventas: ["pos_price_list", "pos_payment", "pos_print", "pos_confirm", "wa_mode"],
   stock: ["stock_reorder_at", "stock_low_max", "order_qty"],
   apariencia: ["ui_font", "ui_zebra"],
@@ -334,38 +337,49 @@ function A4Preview({ f }: { f: Config }) {
   );
 }
 
-// Vista previa del ticket (aproximada, en pantalla)
+// Vista previa del ticket (aproximada, en pantalla): mismo formato que el ticket real
 function TicketPreview({ f }: { f: Config }) {
-  const fs = { chica: 11, normal: 12, grande: 14 }[f.ticket_font];
+  const fs = { chica: 10, normal: 11, grande: 13 }[f.ticket_font];
   const w = f.ticket_width_mm === 58 ? 200 : 270;
-  const row = (a: string, b: string, bold = false) => (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 6, fontWeight: bold ? 800 : 400 }}><span>{a}</span><span style={{ whiteSpace: "nowrap" }}>{b}</span></div>
+  const fw = f.ticket_bold ? 700 : 400;
+  const kv = (a: string, b: string) => <div style={{ display: "grid", gridTemplateColumns: "46% 1fr", gap: 4 }}><span>{a}</span><span>{b}</span></div>;
+  const row = (a: string, b: string, style: React.CSSProperties = {}) => (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 6, ...style }}><span>{a}</span><span style={{ whiteSpace: "nowrap" }}>{b}</span></div>
   );
-  const hr = <div style={{ borderTop: "1px dashed #000", margin: "6px 0" }} />;
+  const item = (q: number, n: string, pu: string, t: string) => (
+    <div style={{ marginTop: 3 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "4.5ch 1fr", gap: 4 }}><span>{q}</span><span>{n}</span></div>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}><span>{pu}</span><span style={{ minWidth: "9ch", textAlign: "right" }}>{t}</span></div>
+    </div>
+  );
+  const gap = <div style={{ height: 8 }} />;
   return (
-    <div className="cf-paper" style={{ width: w, fontSize: fs }}>
-      <div style={{ textAlign: "center" }}>
-        <div style={{ fontWeight: 800, fontSize: fs + 4, textTransform: "uppercase", wordBreak: "break-word" }}>{f.business_name || "—"}</div>
-        {f.ticket_header && <div style={{ fontSize: fs - 1, whiteSpace: "pre-line" }}>{f.ticket_header}</div>}
-        {f.ticket_address && <div style={{ fontSize: fs - 1 }}>{f.ticket_address}</div>}
-        {f.ticket_phone && <div>Tel: {f.ticket_phone}</div>}
-        {f.ticket_cuit && <div style={{ fontSize: fs - 1 }}>CUIT: {f.ticket_cuit}</div>}
+    <div className="cf-paper" style={{ width: w, fontSize: fs, fontWeight: fw, fontFamily: "Tahoma, Verdana, sans-serif", lineHeight: 1.25 }}>
+      <div style={{ fontWeight: 700, fontSize: fs + 3, textTransform: "uppercase", wordBreak: "break-word" }}>{f.business_name || "—"}</div>
+      {f.ticket_header && <div style={{ whiteSpace: "pre-line" }}>{f.ticket_header}</div>}
+      {f.ticket_address && <div>{f.ticket_address}</div>}
+      {f.ticket_phone && <div>{f.ticket_phone}</div>}
+      {f.ticket_cuit && <div>CUIT: {f.ticket_cuit}</div>}
+      {gap}
+      {f.ticket_copies > 1 && <div style={{ fontWeight: 700 }}>ORIGINAL</div>}
+      {kv("REMITO X", "Nº 000123")}
+      {kv("Forma de Pago", "CONTADO")}
+      {kv("30/11/2026", "12:00:00")}
+      {gap}
+      <div>Cliente</div>
+      <div>CONSUMIDOR FINAL</div>
+      {gap}
+      {row("Cant.  Detalle", "Precio     Total")}
+      {item(1, "CARGADOR RAPIDO 20W USB-C", "$ 9.000", "$ 9.000")}
+      {item(2, "FUNDA SILICONA SAMSUNG A54", "$ 3.500", "$ 7.000")}
+      <div style={{ margin: "6px 0 0 30%" }}>
+        {row("Subtotal", "$ 16.000")}
+        {row("Descuento", "$ 0")}
+        {row("Total", "$ 16.000", { fontWeight: 700, fontSize: fs + 4 })}
       </div>
-      {hr}
-      {f.ticket_copies > 1 && <div style={{ textAlign: "center", fontWeight: 700, fontSize: fs - 1 }}>ORIGINAL</div>}
-      {row("Ticket N° 000123", "30/11 12:00", true)}
-      <div>Cliente: Consumidor final</div>
-      {hr}
-      <div>CARGADOR RAPIDO 20W USB-C</div>
-      {row("1 x $ 9.000", "$ 9.000")}
-      <div>FUNDA SILICONA SAMSUNG A54</div>
-      {row("2 x $ 3.500", "$ 7.000")}
-      {hr}
-      <div style={{ fontSize: fs + 5 }}>{row("TOTAL", "$ 16.000", true)}</div>
-      {row("Efectivo", "$ 16.000")}
-      {hr}
-      <div style={{ textAlign: "center", fontWeight: 700, whiteSpace: "pre-line" }}>{f.ticket_footer}</div>
-      <div style={{ textAlign: "center", fontSize: fs - 1, marginTop: 4 }}>Comprobante no válido como factura</div>
+      {gap}
+      <div style={{ whiteSpace: "pre-line" }}>{f.ticket_footer}</div>
+      <div style={{ fontSize: fs - 1 }}>No válido como factura</div>
       {f.ticket_copies > 1 && <div className="cf-hint" style={{ textAlign: "center", marginTop: 8, fontFamily: "inherit" }}>+ {f.ticket_copies - 1} {f.ticket_copies === 2 ? "copia" : "copias"}</div>}
     </div>
   );

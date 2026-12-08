@@ -5,6 +5,7 @@
 // ═══════════════════════════════════════════════════════════════════
 import { useState, useEffect, useCallback } from "react";
 import { SalesList, POS_CSS } from "@/components/admin/pos";
+import Perdidas from "@/components/admin/Perdidas";
 
 const fmt = (n: number) => {
   const v = n || 0;
@@ -33,7 +34,7 @@ function rangeOf(p: Preset): [string, string] {
 type Data = {
   sales: { count: number; total: number; discount: number; voided_count: number; voided_total: number; units: number; avg_ticket: number };
   payments: { cash: number; transfer: number };
-  cost: number; gross_profit: number; margin: number; net: number;
+  cost: number; gross_profit: number; margin: number; net: number; losses?: { count: number; units: number; cost: number };
   missing_cost: { units: number; sales: number };
   movements: { income: number; expense: number; list: { id: number; type: string; method: string; amount: number; reason: string; created_at: string }[] };
   web: { count: number; total: number; pending: number };
@@ -284,9 +285,10 @@ function EstadoCopia({ ultima }: { ultima: { at: string; bytes: number | null } 
 
 export default function ContabilidadPage() {
   // Resumen (números del período) o Todas las ventas (listado para anular / modificar)
-  const [tab, setTab] = useState<"resumen" | "ventas">("resumen");
+  const [tab, setTab] = useState<"resumen" | "ventas" | "perdidas">("resumen");
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("vista") === "ventas") setTab("ventas");
+    const v = new URLSearchParams(window.location.search).get("vista");
+    if (v === "ventas" || v === "perdidas") setTab(v);
   }, []);
   const [ventasKey, setVentasKey] = useState(0);
   const [preset, setPreset] = useState<Preset>("mes");
@@ -361,7 +363,7 @@ export default function ContabilidadPage() {
       <div className="ct-head">
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700 }}>Contabilidad</h1>
-          <p style={{ fontSize: 13, color: "#888", marginTop: 2, display: tab === "ventas" ? "none" : undefined }}>
+          <p style={{ fontSize: 13, color: "#888", marginTop: 2, display: tab !== "resumen" ? "none" : undefined }}>
             {desde === hasta ? dayLabel(desde, true) : `Del ${dayLabel(desde, true)} al ${dayLabel(hasta, true)}`}
             {loading && " · actualizando…"}
           </p>
@@ -370,7 +372,7 @@ export default function ContabilidadPage() {
           </button>
           <EstadoCopia ultima={ultimaCopia} />
         </div>
-        <div className="ct-chips" style={tab === "ventas" ? { display: "none" } : undefined}>
+        <div className="ct-chips" style={tab !== "resumen" ? { display: "none" } : undefined}>
           {presets.map(([p, l]) => <button key={p} className={`ct-chip ${preset === p ? "on" : ""}`} onClick={() => pick(p)}>{l}</button>)}
           {preset === "custom" && (
             <>
@@ -385,9 +387,12 @@ export default function ContabilidadPage() {
       <div className="ct-tabs" role="tablist">
         <button role="tab" aria-selected={tab === "resumen"} className={tab === "resumen" ? "on" : ""} onClick={() => setTab("resumen")}>Resumen</button>
         <button role="tab" aria-selected={tab === "ventas"} className={tab === "ventas" ? "on" : ""} onClick={() => setTab("ventas")}>Todas las ventas</button>
+        <button role="tab" aria-selected={tab === "perdidas"} className={tab === "perdidas" ? "on" : ""} onClick={() => setTab("perdidas")}>Pérdidas</button>
       </div>
 
-      {tab === "ventas" ? (
+      {tab === "perdidas" ? (
+        <Perdidas onChange={() => load()} />
+      ) : tab === "ventas" ? (
         <>
           <style dangerouslySetInnerHTML={{ __html: POS_CSS }} />
           <SalesList todas canVoid={false} refreshKey={ventasKey}
@@ -470,10 +475,15 @@ export default function ContabilidadPage() {
               <div className="v" style={{ color: d.movements.expense > 0 ? "#b45309" : undefined }}>{fmt(d.movements.expense)}</div>
               <div className="s">{d.movements.income > 0 ? `Ingresos extra ${fmt(d.movements.income)}` : "Salidas de caja"}</div>
             </div>
+            <div className="ct-kpi" style={{ cursor: "pointer" }} onClick={() => setTab("perdidas")} title="Ver las pérdidas">
+              <div className="k">Pérdidas</div>
+              <div className="v" style={{ color: (d.losses?.cost || 0) > 0 ? "#b42318" : undefined }}>{fmt(d.losses?.cost || 0)}</div>
+              <div className="s">{d.losses?.units ? `${d.losses.units} u. rotas, devueltas o en mal estado` : "Rotos, devueltos, mal estado"}</div>
+            </div>
             <div className="ct-kpi">
               <div className="k">Resultado</div>
               <div className="v" style={{ color: d.net >= 0 ? "#047857" : "#b42318" }}>{fmt(d.net)}</div>
-              <div className="s">Ganancia − gastos</div>
+              <div className="s">Ganancia − gastos − pérdidas</div>
             </div>
             <div className="ct-kpi">
               <div className="k">Ventas web</div>
