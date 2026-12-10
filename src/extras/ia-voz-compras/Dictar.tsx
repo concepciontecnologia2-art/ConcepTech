@@ -15,22 +15,25 @@ type Props = { supplierId: string | null; cargarLectura: (d: any) => void; setEr
 async function aWav(blob: Blob): Promise<{ b64: string; seg: number }> {
   const AC: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
   const ctx = new AC();
-  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-  ctx.close();
-  const off = new OfflineAudioContext(1, Math.ceil(buf.duration * RATE), RATE);
-  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-  const out = await off.startRendering();
-  const pcm = out.getChannelData(0);
-  const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
-  const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-  w(0, "RIFF"); view.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
-  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  w(36, "data"); view.setUint32(40, pcm.length * 2, true);
-  for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
-  const bytes = new Uint8Array(view.buffer);
-  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { b64: btoa(bin), seg: Math.round(buf.duration) };
+  try {
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * RATE)), RATE);
+    const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+    const out = await off.startRendering();
+    const pcm = out.getChannelData(0);
+    const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, "RIFF"); view.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    w(36, "data"); view.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+    const bytes = new Uint8Array(view.buffer);
+    let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { b64: btoa(bin), seg: Math.round(buf.duration) };
+  } finally {
+    await ctx.close().catch(() => {});
+  }
 }
 
 export default function Dictar({ supplierId, cargarLectura, setError, setLeyendo }: Props) {
@@ -41,26 +44,44 @@ export default function Dictar({ supplierId, cargarLectura, setError, setLeyendo
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const mr = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<any>(null);
 
-  useEffect(() => () => { clearInterval(timer.current); mr.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
+  const limpiarRecursos = () => {
+    clearInterval(timer.current);
+    timer.current = null;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
+
+  useEffect(() => () => {
+    if (mr.current?.state === "recording") {
+      try { mr.current.stop(); } catch {}
+    }
+    limpiarRecursos();
+  }, []);
 
   const start = async () => {
     setMsg("");
+    if (clips.length >= MAX_AUDIOS) return;
     if (!navigator.mediaDevices?.getUserMedia) { setMsg("Este navegador no permite grabar audio."); return; }
+    limpiarRecursos();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const r = new MediaRecorder(stream);
       chunks.current = [];
       r.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data); };
       r.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        clearInterval(timer.current); setRec(false);
+        limpiarRecursos();
+        setRec(false);
         try {
-          const { b64, seg } = await aWav(new Blob(chunks.current, { type: r.mimeType }));
-          if (seg < 1) { setMsg("El audio quedó vacío. Probá de nuevo."); return; }
-          setClips((c) => [...c, { seg, wav: b64 }]);
+          const blob = new Blob(chunks.current, { type: r.mimeType || "audio/webm" });
+          chunks.current = [];
+          const { b64, seg: dur } = await aWav(blob);
+          if (dur < 1) { setMsg("El audio quedó vacío. Probá de nuevo."); return; }
+          setClips((c) => (c.length >= MAX_AUDIOS ? c : [...c, { seg: dur, wav: b64 }]));
         } catch { setMsg("No se pudo procesar el audio. Probá de nuevo."); }
       };
       mr.current = r; r.start(); setRec(true); setSeg(0);
@@ -70,13 +91,26 @@ export default function Dictar({ supplierId, cargarLectura, setError, setLeyendo
         if (s >= MAX_SEG && r.state === "recording") r.stop();
       }, 250);
     } catch {
+      limpiarRecursos();
+      setRec(false);
       setMsg("No hay permiso para usar el micrófono. Habilitalo en el candado de la barra de direcciones.");
     }
   };
-  const stop = () => { if (mr.current?.state === "recording") mr.current.stop(); };
+
+  const stop = () => {
+    clearInterval(timer.current);
+    timer.current = null;
+    if (mr.current?.state === "recording") {
+      mr.current.stop();
+    } else {
+      limpiarRecursos();
+      setRec(false);
+    }
+  };
 
   const enviar = async () => {
-    setBusy(true); setError(""); setLeyendo(true);
+    if (!clips.length || busy) return;
+    setBusy(true); setError(""); setMsg(""); setLeyendo(true);
     try {
       const res = await fetch("/api/ia-voz-compras", {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
@@ -86,7 +120,13 @@ export default function Dictar({ supplierId, cargarLectura, setError, setLeyendo
       if (!res.ok) throw new Error(d.error || `Error ${res.status}`);
       cargarLectura(d);           // pasa a la revisión (igual que la factura)
       setClips([]); setOpen(false);
-    } catch (e: any) { setLeyendo(false); setError(e.message); } finally { setBusy(false); }
+      setLeyendo(false);
+    } catch (e: any) {
+      setLeyendo(false);
+      setError(e?.message || "Error al procesar los audios");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const btn = (bg: string, fg = "#fff") => ({ padding: "9px 14px", borderRadius: 9, border: 0, background: bg, color: fg, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" } as const);

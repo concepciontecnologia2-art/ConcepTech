@@ -44,11 +44,11 @@ Sacá la lista de productos y devolvé SOLO el JSON pedido:
 - "proveedor": si se nombra de quién es la mercadería; si no, null.
 - "moneda": "USD" solo si dice que los precios son en dólares; si no, "ARS".
 - "items": un renglón por producto:
-   - "descripcion": el producto como lo escribiría el local en el catálogo, en MAYÚSCULAS: TIPO + MARCA + MODELO + detalle (ej. "FUNDA SILICONA SAMSUNG A15 NEGRA", "CARGADOR ROYALCELL 20W TIPO C", "MODULO MOTOROLA E32"). Corregí lo que se entienda mal por el audio (ej. "a quince" = A15, "tipo ce" = TIPO C, "moto" = MOTOROLA).
-   - "cantidad": unidades (números dichos en palabras pasalos a número: "una docena" = 12, "media docena" = 6).
-   - "precio_unitario": costo por unidad si se dice ("a 4500", "4500 cada uno"); si dice el total del renglón, dividilo por la cantidad; si no dice precio, null.
-   - "codigo": null salvo que se dicte un código.
-   - "categoria_id": el id de la categoría de la lista que mejor corresponda.
+  - "descripcion": el producto como lo escribiría el local en el catálogo, en MAYÚSCULAS: TIPO + MARCA + MODELO + detalle (ej. "FUNDA SILICONA SAMSUNG A15 NEGRA", "CARGADOR ROYALCELL 20W TIPO C", "MODULO MOTOROLA E32"). Corregí lo que se entienda mal por el audio (ej. "a quince" = A15, "tipo ce" = TIPO C, "moto" = MOTOROLA).
+  - "cantidad": unidades (números dichos en palabras pasalos a número: "una docena" = 12, "media docena" = 6).
+  - "precio_unitario": costo por unidad si se dice ("a 4500", "4500 cada uno"); si dice el total del renglón, dividilo por la cantidad; si no dice precio, null.
+  - "codigo": null salvo que se dicte un código.
+  - "categoria_id": el id de la categoría de la lista que mejor corresponda.
 - Si se corrige algo en el audio ("no, eran 12"), usá lo último que se dijo. Si nombra el mismo producto dos veces, sumá las cantidades en un solo renglón.
 - Si el audio no tiene productos, devolvé items vacío.`;
 
@@ -63,16 +63,25 @@ export async function POST(req: NextRequest) {
     let size = 0;
     for (const a of audios) {
       if (!MIMES.has(a?.mime) || typeof a?.data !== "string") throw new PosError("Formato de audio no soportado");
-      size += a.data.length;
+      size += Math.floor((a.data.length * 3) / 4);
     }
     if (size > 4_200_000) throw new PosError("Los audios son muy largos. Mandá menos audios o más cortos.");
 
     const { rows: cats } = await pool.query(`SELECT id, name FROM categories ORDER BY sort_order, name`);
     const t0 = Date.now();
-    const r = await askGemini([
-      { text: `${PROMPT}\n\nCATEGORÍAS DEL LOCAL (id: nombre):\n${cats.map((c: any) => `${c.id}: ${c.name}`).join("\n")}` },
-      ...audios.map((a: any) => ({ inline_data: { mime_type: a.mime === "audio/x-wav" ? "audio/wav" : a.mime, data: a.data } })),
-    ], SCHEMA, "el audio");
+    let r: any;
+    try {
+      r = await askGemini([
+        { text: `${PROMPT}\n\nCATEGORÍAS DEL LOCAL (id: nombre):\n${cats.map((c: any) => `${c.id}: ${c.name}`).join("\n")}` },
+        ...audios.map((a: any) => ({ inline_data: { mime_type: a.mime === "audio/x-wav" ? "audio/wav" : a.mime, data: a.data } })),
+      ], SCHEMA, "el audio");
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (err?.status === 503 || msg.includes("503") || msg.toLowerCase().includes("high demand")) {
+        throw new PosError("La IA está con mucha demanda en este momento. Esperá unos segundos y volvé a intentarlo.");
+      }
+      throw err;
+    }
 
     const valid = new Set(cats.map((c: any) => c.id));
     const items = (Array.isArray(r?.items) ? r.items : []).slice(0, 150).map((i: any) => {
