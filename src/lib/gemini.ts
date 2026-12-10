@@ -340,7 +340,7 @@ export async function confirmMatches(qs: MatchQuestion[]): Promise> {
     const q = qs.find((x) => x.linea === Number(r?.linea));
     if (!q) continue;
     const id = Number(r?.id);
-    out.set(q.linea, q.candidatos.some((c) => c.id === id) ? id : null);   // solo ids que se le ofrecieron
+    out.set(q.linea, q.candidatos.some((c) => c.id === id) ? id : null);
   }
   return out;
 }
