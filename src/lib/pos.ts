@@ -134,3 +134,45 @@ export async function getOpenSessionId(db: Queryable, lock: "" | "FOR SHARE" | "
   );
   return s ? (s.id as number) : null;
 }
+
+// ─── Cierre automático de la caja a las 00:00 (hora de Argentina) ────
+// No hace falta un cron: cada vez que alguien usa la caja, si la que está abierta
+// es de un día anterior, se cierra con la hora del cierre del día en que se abrió
+// (00:00 de ese día) y sin arqueo (se toma lo esperado, diferencia 0).
+// Queda registrada en el historial de cierres como "Cierre automático".
+const TZ_CAJA = "America/Argentina/Tucuman";
+
+export async function cerrarCajaVencida(): Promise<boolean> {
+  // Chequeo liviano: casi siempre no hay nada para cerrar
+  const { rows: [stale] } = await pool.query(
+    `SELECT id FROM cash_sessions
+     WHERE status = 'open' AND (opened_at AT TIME ZONE $1)::date < (NOW() AT TIME ZONE $1)::date
+     LIMIT 1`,
+    [TZ_CAJA]
+  );
+  if (!stale) return false;
+
+  return withTransaction(async (c) => {
+    // FOR UPDATE: bloquea la sesión; si otro request ya la cerró, no devuelve nada
+    const { rows: [s] } = await c.query(
+      `SELECT id FROM cash_sessions
+       WHERE id = $1 AND status = 'open' AND (opened_at AT TIME ZONE $2)::date < (NOW() AT TIME ZONE $2)::date
+       FOR UPDATE`,
+      [stale.id, TZ_CAJA]
+    );
+    if (!s) return false;
+    const summary = await getSessionSummary(c, s.id);
+    await c.query(
+      `UPDATE cash_sessions
+       SET status = 'closed',
+           closed_at = (((opened_at AT TIME ZONE $2)::date + 1)::timestamp AT TIME ZONE $2),
+           closed_by = 'Cierre automático',
+           expected_cash = $3, expected_transfer = $4,
+           counted_cash = $3, difference = 0,
+           notes = CASE WHEN COALESCE(notes, '') = '' THEN 'Cierre automático a las 00:00' ELSE notes || ' · Cierre automático a las 00:00' END
+       WHERE id = $1`,
+      [s.id, TZ_CAJA, summary!.expected_cash, summary!.expected_transfer]
+    );
+    return true;
+  });
+}

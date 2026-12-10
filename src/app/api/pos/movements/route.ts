@@ -2,12 +2,13 @@
 // POST → { type: "income"|"expense", method: "cash"|"transfer", amount, reason }
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { requireOwner, errorResponse, getOpenSessionId, PosError, round2 } from "@/lib/pos";
+import { requireOwner, errorResponse, getOpenSessionId, cerrarCajaVencida, PosError, round2 } from "@/lib/pos";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const unauth = requireOwner(req); if (unauth) return unauth;
   try {
+    await cerrarCajaVencida();
     const id = await getOpenSessionId(pool);
     if (!id) return NextResponse.json([]);
     const { rows } = await pool.query(
@@ -30,6 +31,7 @@ export async function POST(req: NextRequest) {
     const reason = (b.reason || "").toString().trim();
     if (!reason) throw new PosError("Indicá el motivo");
 
+    await cerrarCajaVencida();
     const id = await getOpenSessionId(pool);
     if (!id) throw new PosError("No hay una caja abierta", 409);
 

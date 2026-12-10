@@ -4,7 +4,8 @@
 // {
 //   supplier_id?, invoice_number?, invoice_date?, total?, ai_raw?, notes?,
 //   iva_pct?: 21          → se suma al costo (para facturas A, que vienen sin IVA)
-//   prices: { mode: "keep" | "pct", retail_pct?, wholesale_pct? },
+//   prices: { mode: "keep" | "pct" | "margin", retail_pct?, wholesale_pct? },
+//     margin = cada artículo conserva SU % de ganancia actual (el de Artículos); los nuevos usan retail_pct / wholesale_pct
 //   transport?: 15000     → lo que costó el transporte / envío (en pesos)
 //   transport_in_cost?: true → repartirlo en el costo de los artículos (según lo que vale cada renglón)
 //   close_orders?: true   → marca como recibidos los pedidos enviados a ese proveedor
@@ -18,6 +19,7 @@ import { revalidateTag } from "next/cache";
 import { pool } from "@/lib/db";
 import { requireAdmin, errorResponse, withTransaction, PosError } from "@/lib/pos";
 import { getAdmin } from "@/lib/auth";
+import { newSalePrice } from "@/lib/precios";
 export const dynamic = "force-dynamic";
 
 const round10 = (n: number) => Math.round(n / 10) * 10;
@@ -52,7 +54,7 @@ export async function POST(req: NextRequest) {
     if (supplierId !== null && (!Number.isInteger(supplierId) || supplierId <= 0)) throw new PosError("Proveedor inválido");
     const iva = Number(b.iva_pct) || 0;
     if (iva < 0 || iva > 50) throw new PosError("IVA inválido");
-    const mode = b.prices?.mode === "pct" ? "pct" : "keep";
+    const mode: "keep" | "pct" | "margin" = b.prices?.mode === "pct" ? "pct" : b.prices?.mode === "margin" ? "margin" : "keep";
     const rPct = Number(b.prices?.retail_pct), wPct = Number(b.prices?.wholesale_pct);
     // Los % se usan para recalcular (modo pct) y SIEMPRE para ponerle precio a los artículos nuevos
     const anyCreate = b.lines.some((l: any) => l?.create && !l?.product_id);
@@ -116,9 +118,17 @@ export async function POST(req: NextRequest) {
       // Se bloquean los artículos en orden de id (evita choques con ventas simultáneas)
       const ids = [...new Set(lines.filter((l: any) => l.productId).map((l: any) => l.productId))].sort((a: any, b: any) => a - b);
       const { rows: locked } = ids.length
-        ? await db.query(`SELECT id, stock_quantity FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [ids])
+        ? await db.query(`SELECT id, stock_quantity, cost_price, price_retail, price_wholesale FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [ids])
         : { rows: [] as any[] };
       const stock = new Map<number, number>(locked.map((r: any) => [r.id, r.stock_quantity]));
+      // Precios y costo de cada artículo antes de la compra (para mantener su % de ganancia)
+      const current = new Map<number, { cost_price: number | null; price_retail: number; price_wholesale: number | null }>(
+        locked.map((r: any) => [r.id, {
+          cost_price: r.cost_price === null ? null : Number(r.cost_price),
+          price_retail: Number(r.price_retail),
+          price_wholesale: r.price_wholesale === null ? null : Number(r.price_wholesale),
+        }])
+      );
       if (stock.size !== ids.length) throw new PosError("Algún artículo elegido ya no existe");
 
       for (const l of lines) {
@@ -142,6 +152,15 @@ export async function POST(req: NextRequest) {
         const vals: unknown[] = [pid, after];
         if (l.unitCost !== null && l.unitCost > 0 && (l.updateCost || l.create)) {
           vals.push(l.unitCost); sets.push(`cost_price = $${vals.length}`);
+          if (mode === "margin" && !l.create) {
+            // Mismo % de ganancia que ya tiene el artículo (si no tenía costo cargado, se dejan los precios como están)
+            const cur = current.get(pid)!;
+            const np = newSalePrice("margin", cur, l.unitCost, rPct, wPct);
+            if (!np.skipped && cur.cost_price !== l.unitCost) {   // si el costo no cambió, no se tocan los precios
+              vals.push(np.retail); sets.push(`price_retail = $${vals.length}`);
+              if (np.wholesale !== null) { vals.push(np.wholesale); sets.push(`price_wholesale = $${vals.length}`); }
+            }
+          }
           if (mode === "pct" && !l.create) {
             vals.push(round10(l.unitCost * (1 + rPct / 100))); sets.push(`price_retail = $${vals.length}`);
             vals.push(round10(l.unitCost * (1 + wPct / 100))); sets.push(`price_wholesale = $${vals.length}`);

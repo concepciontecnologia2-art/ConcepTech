@@ -260,7 +260,8 @@ export default function ComprasPage() {
   const [dolar, setDolar] = useState("");
   const [lastDolar, setLastDolar] = useState("");
   const [mergedCount, setMergedCount] = useState(0);
-  const [priceMode, setPriceMode] = useState<"keep" | "pct">("keep");
+  // "margin" (por defecto): cada artículo conserva su % de ganancia de Artículos; los nuevos usan los % de abajo
+  const [priceMode, setPriceMode] = useState<"keep" | "pct" | "margin">("margin");
   const [rPct, setRPct] = useState("");
   const [wPct, setWPct] = useState("");
   const [closeOrders, setCloseOrders] = useState(true);
@@ -375,7 +376,7 @@ export default function ComprasPage() {
     if (pending) { setErr(`Faltan ${pending} renglones por emparejar (en rojo).`); return; }
     if (lines.some((l) => l.create && l.create.name.trim().length < 2)) { setErr("Hay un artículo nuevo sin nombre."); return; }
     if (newNoCat) { setErr(`Elegí la categoría de ${newNoCat === 1 ? "1 artículo nuevo" : `${newNoCat} artículos nuevos`} (en rojo).`); return; }
-    if (!pctOk) { setErr(newCount && priceMode === "keep" ? "Completá los % de ganancia para ponerle precio a los artículos nuevos." : "Completá los % de ganancia."); return; }
+    if (!pctOk) { setErr(newCount && priceMode !== "pct" ? "Completá los % de ganancia para ponerle precio a los artículos nuevos." : "Completá los % de ganancia."); return; }
     setBusy(true); setErr("");
     try {
       try {
@@ -538,6 +539,9 @@ export default function ComprasPage() {
             </label>
             <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+                <input type="radio" checked={priceMode === "margin"} onChange={() => setPriceMode("margin")} /> Mantener el % de ganancia de cada artículo
+              </label>
+              <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
                 <input type="radio" checked={priceMode === "keep"} onChange={() => setPriceMode("keep")} /> Mantener los precios de venta
               </label>
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
@@ -545,7 +549,7 @@ export default function ComprasPage() {
               </label>
               {needsPct && (
                 <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, flexWrap: "wrap" }}>
-                  {priceMode === "keep" && <b style={{ fontSize: 12, color: "#047857" }}>Para los {newCount} artículos nuevos:</b>}
+                  {priceMode !== "pct" && <b style={{ fontSize: 12, color: "#047857" }}>Para los {newCount} artículos nuevos:</b>}
                   <input className="cp-in" style={{ width: 70, ...(rPct === "" ? { borderColor: "#fca5a5" } : {}) }} value={rPct} onChange={(e) => setRPct(e.target.value)} placeholder="60" inputMode="decimal" /> % minorista
                   <input className="cp-in" style={{ width: 70, ...(wPct === "" ? { borderColor: "#fca5a5" } : {}) }} value={wPct} onChange={(e) => setWPct(e.target.value)} placeholder="30" inputMode="decimal" /> % mayorista
                 </span>
@@ -596,7 +600,7 @@ export default function ComprasPage() {
                       ) : (
                         <input className="cp-in" placeholder="Descripción (opcional)" value={l.raw} onChange={(e) => upd(l.key, { raw: e.target.value })} />
                       )}
-                      {needsPct && cost > 0 && (
+                      {needsPct && cost > 0 && (l.create || priceMode === "pct") && (
                         <small className="cp-note" style={{ display: "block", marginTop: 4 }}>
                           Venta: {fmt(round10(cost * (1 + num(rPct) / 100)))} · May.: {fmt(round10(cost * (1 + num(wPct) / 100)))}
                         </small>

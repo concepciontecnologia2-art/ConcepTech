@@ -2,13 +2,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getConfig } from "@/lib/configDb";
-import { requireUser, errorResponse } from "@/lib/pos";
+import { requireUser, errorResponse, cerrarCajaVencida } from "@/lib/pos";
 import { isSaphirusSql } from "@/lib/reposicion";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
+    await cerrarCajaVencida().catch(() => {});   // el menú no debe mostrar abierta una caja de ayer
     const R = (await getConfig()).stock_reorder_at;   // Configuración → Stock y pedidos
     const { rows: [r] } = await pool.query(`
       SELECT
@@ -16,6 +17,9 @@ export async function GET(req: NextRequest) {
         (SELECT COUNT(*) FROM products WHERE image_url IS NULL OR image_url = '')::int      AS "sinFoto",
         (SELECT COUNT(*) FROM products WHERE min_stock > 0 AND stock_quantity <= min_stock)::int AS "lowStock",
         EXISTS (SELECT 1 FROM cash_sessions WHERE status = 'open')                          AS "cajaAbierta",
+        -- Último pedido web que entró (para avisar cuando llega uno nuevo)
+        (SELECT json_build_object('id', id, 'name', customer_name, 'total', total::float, 'sale_type', sale_type)
+         FROM orders ORDER BY id DESC LIMIT 1)                                              AS "lastOrder",
         -- Proveedores con productos en $1 o menos que todavía no se pidieron
         (SELECT COUNT(DISTINCT p.supplier_id) FROM products p JOIN suppliers s ON s.id = p.supplier_id AND s.active AND NOT ${isSaphirusSql("s")}
          WHERE p.stock_quantity <= $1

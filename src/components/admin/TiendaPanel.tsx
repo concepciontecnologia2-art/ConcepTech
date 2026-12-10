@@ -161,6 +161,12 @@ export default function TiendaPanel({ tab, openNew = false }: { tab: Tab; openNe
     } catch {} finally { if (my === ordReq.current) setOrdLoading(false); }
   }, [tab, ordFilter, ordQDeb]);
   const fetchOrders = useCallback(() => fetchOrderPage(0), [fetchOrderPage]);
+  // Llegó un pedido web nuevo (lo avisa el panel): se actualiza la lista y los contadores
+  useEffect(()=>{
+    const h = () => { if (tab==="orders" || tab==="dashboard") fetchOrders(); };
+    window.addEventListener("admin:new-order", h);
+    return () => window.removeEventListener("admin:new-order", h);
+  },[tab, fetchOrders]);
   // Después de cambiar un pedido: solo se actualizan contadores y totales (no se recarga la lista)
   const refreshOrderStats = useCallback(async () => {
     try {

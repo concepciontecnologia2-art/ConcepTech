@@ -31,7 +31,7 @@ type Dash = {
     today_count: number; today_total: number; today_discount: number;
     yesterday_count: number; yesterday_total: number;
     cash: number; transfer: number; units: number;
-    cost?: number; units_without_cost?: number; expense?: number; net?: number;   // ganancia neta del día
+    cost?: number; units_without_cost?: number; expense?: number; loss?: number; net?: number;   // ganancia neta del día
   };
   hourly: { hour: number; total: number; count: number }[];
   week: { day: string; total: number; count: number }[];
@@ -233,7 +233,7 @@ export default function CajaResumen({ refreshKey = 0 }: { refreshKey?: number })
               <div><b>{fmt(Math.round(avg))}</b><span>Ticket promedio</span></div>
               <div><b>{t.units || 0}</b><span>Unidades</span></div>
             </div>
-            {/* GANANCIA NETA DEL DÍA = vendido − costo de la mercadería − gastos y retiros (igual que Contabilidad) */}
+            {/* GANANCIA NETA DEL DÍA = vendido − costo de la mercadería − gastos y retiros − pérdidas (igual que Contabilidad) */}
             {t.net !== undefined && (
               <div className="lc-net">
                 <div className="lc-net-top">
@@ -241,7 +241,7 @@ export default function CajaResumen({ refreshKey = 0 }: { refreshKey?: number })
                   <b className={(t.net ?? 0) < 0 ? "neg" : ""}>{(t.net ?? 0) < 0 ? "− " : ""}{fmt(Math.abs(Math.round(t.net ?? 0)))}</b>
                 </div>
                 <div className="lc-net-det">
-                  Vendido {fmt(t.today_total)} − costo {fmt(Math.round(t.cost || 0))} − gastos y retiros {fmt(Math.round(t.expense || 0))}
+                  Vendido {fmt(t.today_total)} − costo {fmt(Math.round(t.cost || 0))} − gastos y retiros {fmt(Math.round(t.expense || 0))}{(t.loss || 0) > 0 && <> − pérdidas {fmt(Math.round(t.loss || 0))}</>}
                 </div>
                 {(t.units_without_cost || 0) > 0 && (
                   <div className="lc-net-warn">⚠ {t.units_without_cost} {t.units_without_cost === 1 ? "unidad vendida no tiene" : "unidades vendidas no tienen"} precio de costo: la ganancia real es menor. Cargá el costo en Artículos.</div>

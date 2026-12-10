@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getConfig } from "@/lib/configDb";
-import { requireOwner, errorResponse, getOpenSessionId, getSessionSummary } from "@/lib/pos";
+import { requireOwner, errorResponse, getOpenSessionId, getSessionSummary, cerrarCajaVencida } from "@/lib/pos";
 export const dynamic = "force-dynamic";
 
 // Los días y las horas se cuentan en hora de Argentina, no en UTC
@@ -15,9 +15,18 @@ export async function GET(req: NextRequest) {
   const unauth = requireOwner(req); if (unauth) return unauth;
   try {
     const LOW = (await getConfig()).stock_low_max;   // Configuración → Stock y pedidos
+    await cerrarCajaVencida();
     const openId = await getOpenSessionId(pool);
 
-    const [caja, today, pay, hourly, week, top, low, recent, web, profit] = await Promise.all([
+    // Pérdidas de mercadería de hoy (roto, vencido, etc.), al costo. Si todavía no se creó la tabla (SQL 19), cuenta 0.
+    const lossToday = pool.query(
+      `SELECT COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0)::float AS loss
+       FROM stock_losses
+       WHERE voided_at IS NULL AND (created_at AT TIME ZONE $1)::date = (NOW() AT TIME ZONE $1)::date`,
+      [TZ]
+    ).catch((e: any) => { if (e?.code === "42P01") return { rows: [{ loss: 0 }] }; throw e; });
+
+    const [caja, today, pay, hourly, week, top, low, recent, web, profit, lossRes] = await Promise.all([
       openId ? getSessionSummary(pool, openId) : Promise.resolve(null),
 
       // Hoy y ayer
@@ -112,7 +121,7 @@ export async function GET(req: NextRequest) {
            (SELECT COUNT(*)::int FROM products WHERE available = TRUE AND stock_quantity = 0) AS out_of_stock`
       ),
 
-      // GANANCIA NETA DE HOY (igual que Contabilidad): vendido − costo de la mercadería − gastos y retiros.
+      // GANANCIA NETA DE HOY (igual que Contabilidad): vendido − costo de la mercadería − gastos y retiros − pérdidas de mercadería.
       // Costo: el que tenía el artículo al venderse (o el actual si la venta es vieja).
       pool.query(
         `SELECT
@@ -127,14 +136,19 @@ export async function GET(req: NextRequest) {
                      WHERE type = 'expense' AND (created_at AT TIME ZONE $1)::date = (NOW() AT TIME ZONE $1)::date), 0)::float AS expense`,
         [TZ]
       ),
+
+      lossToday,
     ]);
+
+    const loss = Number(lossRes.rows[0]?.loss) || 0;
 
     return NextResponse.json({
       caja,
       today: {
         ...today.rows[0], ...pay.rows[0],
         cost: profit.rows[0].cost, units_without_cost: profit.rows[0].units_without_cost, expense: profit.rows[0].expense,
-        net: today.rows[0].today_total - profit.rows[0].cost - profit.rows[0].expense,
+        loss,
+        net: today.rows[0].today_total - profit.rows[0].cost - profit.rows[0].expense - loss,
       },
       hourly: hourly.rows,
       week: week.rows,

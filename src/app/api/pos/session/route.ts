@@ -3,13 +3,14 @@
 // POST → abrir caja { opening_amount }  (solo el dueño)
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
-import { requireOwner, requireUser, errorResponse, getSessionSummary, getOpenSessionId, PosError, round2 } from "@/lib/pos";
+import { requireOwner, requireUser, errorResponse, getSessionSummary, getOpenSessionId, cerrarCajaVencida, PosError, round2 } from "@/lib/pos";
 import { getAdmin, getOwner } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const unauth = requireUser(req); if (unauth) return unauth;
   try {
+    await cerrarCajaVencida();
     const id = await getOpenSessionId(pool);
     if (!id) return NextResponse.json({ session: null });
     if (!getOwner(req)) {
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
   const unauth = requireOwner(req); if (unauth) return unauth;
   try {
     const b = await req.json().catch(() => ({}));
+    await cerrarCajaVencida();
     const opening = Number(b.opening_amount ?? 0);
     if (!Number.isFinite(opening) || opening < 0)
       throw new PosError("El monto inicial debe ser un número mayor o igual a 0");

@@ -10,7 +10,21 @@ export default function ProductoPage() {
   const [product, setProduct] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(1);
-  const [added, setAdded] = useState(false);
+  const [added, setAdded] = useState(0);          // cuántas unidades de este producto hay en el carrito (0 = nada agregado todavía)
+  // Pedido directo desde esta página (queda registrado en Pedidos web)
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [form, setForm] = useState({ name:"", phone:"", delivery:"pickup", address:"", pay:"transfer" });
+  const [sending, setSending] = useState(false);
+  const [orderErr, setOrderErr] = useState("");
+  const [orderDone, setOrderDone] = useState<{ id:number; waUrl:string } | null>(null);
+
+  // Si ya compró antes, se completan nombre y teléfono
+  useEffect(()=>{
+    try {
+      const u = JSON.parse(localStorage.getItem("user_minorista")||"{}");
+      if (u && (u.name||u.phone)) setForm(f=>({...f, name:u.name||"", phone:u.phone||""}));
+    } catch {}
+  },[]);
 
   useEffect(()=>{
     fetch(`/api/products/${id}`)
@@ -40,6 +54,50 @@ useEffect(()=>{
   };
 
   const GENERIC = "https://images.unsplash.com/photo-1518770660439-4636190af475?w=400&q=80";
+
+  // Agregar al carrito SIN salir de la página: se guarda en el mismo carrito de la tienda (cart_minorista)
+  const addToCart = () => {
+    if (!product) return;
+    const max = Number(product.stock_quantity) || 0;
+    try {
+      const raw = localStorage.getItem("cart_minorista");
+      const cart: any[] = raw ? JSON.parse(raw) : [];
+      const ex = cart.find(i=>i.id===product.id);
+      const total = Math.min((ex?ex.qty:0)+qty, max);
+      if (ex) { ex.qty = total; Object.assign(ex, { price_retail: product.price_retail, stock_quantity: product.stock_quantity }); }
+      else cart.push({ ...product, qty: total });
+      localStorage.setItem("cart_minorista", JSON.stringify(cart));
+      setAdded(total);
+    } catch { alert("No se pudo agregar al carrito. Probá de nuevo."); }
+  };
+
+  // Pedido directo: se registra en Pedidos web (igual que el de la tienda) y después abre WhatsApp
+  const sendOrder = async () => {
+    if (!product || sending) return;
+    setOrderErr("");
+    if (form.name.trim().length < 2) { setOrderErr("Ingresá tu nombre"); return; }
+    if (form.phone.replace(/\D/g,"").length < 6) { setOrderErr("Ingresá un teléfono válido"); return; }
+    if (form.delivery==="delivery" && !form.address.trim()) { setOrderErr("Falta la dirección de envío"); return; }
+    setSending(true);
+    try {
+      const res = await fetch("/api/orders",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ customer_name:form.name.trim(), phone:form.phone.trim(), sale_type:"retail",
+          delivery_type:form.delivery, address:form.delivery==="delivery"?form.address.trim():null,
+          items:[{ id:product.id, name:product.name, qty, price:Number(product.price_retail) }],
+          total:Number(product.price_retail)*qty })});
+      const d = await res.json().catch(()=>({}));
+      if (!res.ok) { setOrderErr(d.error || "No pudimos registrar el pedido. Probá de nuevo."); setSending(false); return; }
+      try { localStorage.setItem("user_minorista", JSON.stringify({ name:form.name.trim(), phone:form.phone.trim() })); } catch {}
+      const pagoMsg = form.pay==="transfer" ? `💳 Alias: Consultar\n\n⚠️ *Adjuntá el comprobante de transferencia para confirmar tu pedido.*` : `💵 *Paga en efectivo al momento de la entrega.*`;
+      const unit = Number(product.price_retail);
+      const line = qty>1 ? `• ${qty} x ${product.name}\n   ${fmt(unit)} c/u — *${fmt(qty*unit)}*` : `• 1 x ${product.name} — *${fmt(unit)}*`;
+      const msg = encodeURIComponent(`🛒 *Concepción Tecnología*\nPedido #${d.id}\n\n👤 ${form.name.trim()}\n📞 ${form.phone.trim()}\n📦 ${form.delivery==="pickup"?"Retira en local":`Envío a: ${form.address.trim()}`}\n💳 Pago: ${form.pay==="transfer"?"Transferencia":"Efectivo"}\n\n*Productos:*\n${line}\n\n*Total: ${fmt(qty*unit)}*\n\n${pagoMsg}`);
+      const waUrl = `https://wa.me/${WA}?text=${msg}`;
+      setOrderDone({ id:d.id, waUrl });
+      window.open(waUrl,"_blank");
+    } catch { setOrderErr("Sin conexión. Revisá tu internet y probá de nuevo."); }
+    setSending(false);
+  };
 
   if (loading) return (
     <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"sans-serif",color:"#666"}}>
@@ -151,14 +209,64 @@ useEffect(()=>{
         {/* BOTONES */}
 <div style={{display:"flex",flexDirection:"column",gap:10}}>
   {Number(product.stock_quantity)>0&&(
-    <a href={`/?agregarId=${product.id}&qty=${qty}`}
-      style={{width:"100%",padding:14,background:"#00B4D8",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8,textDecoration:"none"}}>
-      🛒 Agregar al carrito
+    <button type="button" onClick={addToCart}
+      style={{width:"100%",padding:14,background:added?"#059669":"#00B4D8",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+      {added ? `✓ Agregado (${added} en el carrito) — agregar más` : "🛒 Agregar al carrito"}
+    </button>
+  )}
+  {added>0&&(
+    <a href="/?carrito=1"
+      style={{width:"100%",padding:14,background:"#ecfeff",border:"1.5px solid #00B4D8",borderRadius:12,color:"#0e7490",fontSize:15,fontWeight:700,fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8,textDecoration:"none"}}>
+      Ver carrito y finalizar pedido →
     </a>
   )}
-  <button onClick={handleWsp}
-    style={{width:"100%",padding:14,background:"#25D366",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
-    💬 Consultar por WhatsApp
+  {Number(product.stock_quantity)>0&&!orderDone&&(
+    <button type="button" onClick={()=>setOrderOpen(o=>!o)}
+      style={{width:"100%",padding:14,background:"#25D366",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+      💬 {orderOpen ? "Cerrar" : "Pedir este producto por WhatsApp"}
+    </button>
+  )}
+  {orderOpen&&!orderDone&&(
+    <div style={{border:"1.5px solid #25D366",borderRadius:12,padding:14,display:"flex",flexDirection:"column",gap:10,background:"#f0fdf4"}}>
+      <p style={{fontSize:13,color:"#065f46",fontWeight:600}}>Pedido: {qty} x {product.name} — {fmt(qty*Number(product.price_retail))}</p>
+      <input value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="Tu nombre"
+        style={{padding:"11px 12px",border:"1px solid #d1d5db",borderRadius:10,fontSize:15,fontFamily:"inherit"}}/>
+      <input value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} placeholder="Tu teléfono / WhatsApp" inputMode="tel"
+        style={{padding:"11px 12px",border:"1px solid #d1d5db",borderRadius:10,fontSize:15,fontFamily:"inherit"}}/>
+      <div style={{display:"flex",gap:8}}>
+        {([["pickup","🏪 Retiro en local"],["delivery","🛵 Envío"]] as const).map(([v,l])=>(
+          <button type="button" key={v} onClick={()=>setForm(f=>({...f,delivery:v}))}
+            style={{flex:1,padding:"10px 6px",borderRadius:10,border:`1.5px solid ${form.delivery===v?"#00B4D8":"#d1d5db"}`,background:form.delivery===v?"rgba(0,180,216,.1)":"#fff",color:form.delivery===v?"#0e7490":"#555",fontWeight:600,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+        ))}
+      </div>
+      {form.delivery==="delivery"&&(
+        <input value={form.address} onChange={e=>setForm(f=>({...f,address:e.target.value}))} placeholder="Dirección de envío"
+          style={{padding:"11px 12px",border:"1px solid #d1d5db",borderRadius:10,fontSize:15,fontFamily:"inherit"}}/>
+      )}
+      <div style={{display:"flex",gap:8}}>
+        {([["transfer","💳 Transferencia"],["cash","💵 Efectivo"]] as const).map(([v,l])=>(
+          <button type="button" key={v} onClick={()=>setForm(f=>({...f,pay:v}))}
+            style={{flex:1,padding:"10px 6px",borderRadius:10,border:`1.5px solid ${form.pay===v?"#00B4D8":"#d1d5db"}`,background:form.pay===v?"rgba(0,180,216,.1)":"#fff",color:form.pay===v?"#0e7490":"#555",fontWeight:600,fontSize:13,cursor:"pointer",fontFamily:"inherit"}}>{l}</button>
+        ))}
+      </div>
+      {orderErr&&<p style={{fontSize:13,color:"#b91c1c",fontWeight:600}}>⚠️ {orderErr}</p>}
+      <button type="button" onClick={sendOrder} disabled={sending}
+        style={{padding:14,background:"#25D366",border:"none",borderRadius:12,color:"white",fontSize:15,fontWeight:700,cursor:sending?"default":"pointer",opacity:sending?.6:1,fontFamily:"inherit"}}>
+        {sending ? "Registrando pedido…" : "Confirmar pedido y abrir WhatsApp"}
+      </button>
+    </div>
+  )}
+  {orderDone&&(
+    <div style={{border:"1.5px solid #25D366",borderRadius:12,padding:14,background:"#f0fdf4",textAlign:"center"}}>
+      <p style={{fontSize:16,fontWeight:800,color:"#065f46",marginBottom:6}}>✅ Pedido #{orderDone.id} registrado</p>
+      <p style={{fontSize:13,color:"#047857",marginBottom:10}}>Te lo confirmamos por WhatsApp. Si no se abrió, tocá el botón.</p>
+      <a href={orderDone.waUrl} target="_blank" rel="noopener noreferrer"
+        style={{display:"inline-block",padding:"11px 18px",background:"#25D366",borderRadius:10,color:"#fff",fontWeight:700,fontSize:14,textDecoration:"none"}}>Abrir WhatsApp</a>
+    </div>
+  )}
+  <button type="button" onClick={handleWsp}
+    style={{background:"none",border:"none",color:"#6b7280",fontSize:13,textDecoration:"underline",cursor:"pointer",fontFamily:"inherit",padding:4}}>
+    ¿Solo una consulta? Escribinos por WhatsApp
   </button>
   <a href={`/mayorista#producto-${id}`}
   style={{width:"100%",padding:14,background:"rgba(59,130,246,.1)",border:"1px solid rgba(59,130,246,.3)",borderRadius:12,color:"#3b82f6",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:8,textDecoration:"none",marginBottom:8}}>

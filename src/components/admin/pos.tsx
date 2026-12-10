@@ -112,7 +112,23 @@ function QuickItem({ onAdd, onClose }: { onAdd: (name: string, price: number, qt
     </Modal>
   );
 }
-export type CartLine = { product: Product; quantity: number };
+// Precio editable de una línea del carrito. El total se actualiza mientras se escribe.
+function PriceInput({ value, edited, onCommit, onDone }: { value: number; edited: boolean; onCommit: (n: number | undefined) => void; onDone: () => void }) {
+  const [draft, setDraft] = useState(String(value));
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (!focus) setDraft(String(value)); }, [value, focus]);
+  return (
+    <input className={`cart-pin${edited ? " edited" : ""}`} value={draft} inputMode="decimal" aria-label="Precio unitario"
+      title={edited ? "Precio editado a mano" : "Tocá para cambiar el precio"}
+      onFocus={(e) => { setFocus(true); e.target.select(); }}
+      onChange={(e) => { setDraft(e.target.value); const n = parseNum(e.target.value); if (n > 0) onCommit(n); }}
+      onBlur={() => { setFocus(false); if (!(parseNum(draft) > 0)) onCommit(undefined); }}
+      onKeyDown={(e) => { if (e.key === "Enter") { (e.target as HTMLInputElement).blur(); onDone(); } }} />
+  );
+}
+// list = lista de precios propia de esta línea (si no hay, sigue la lista general de la venta)
+// price = precio editado a mano (si no hay, se usa el de la lista)
+export type CartLine = { product: Product; quantity: number; list?: "retail" | "wholesale"; price?: number };
 export type Summary = {
   session: { id: number; opened_at: string; opening_amount: number; status: string; closed_at?: string;
              counted_cash: number | null; difference: number | null; notes: string | null };
@@ -675,6 +691,31 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   }, [q, retryN]);
 
   const unitPrice = (p: Product) => (priceList === "wholesale" ? p.price_wholesale : p.price_retail);
+  // Precio de una línea del carrito: el editado a mano, o el de su lista (propia o la general)
+  const lineList = (l: CartLine): "retail" | "wholesale" => l.list ?? priceList;
+  const listPriceOf = (p: Product, list: "retail" | "wholesale") => (list === "wholesale" ? p.price_wholesale : p.price_retail);
+  const linePrice = (l: CartLine) => (l.product.quick ? l.product.price_retail : l.price ?? listPriceOf(l.product, lineList(l)));
+  const setLineList = (id: number, list: "retail" | "wholesale") => {
+    const l = cart.find((x) => x.product.id === id);
+    if (l && !(listPriceOf(l.product, list) > 0)) {
+      setMsg({ ok: false, text: `${l.product.name} no tiene precio ${list === "wholesale" ? "mayorista" : "minorista"} cargado` });
+      return;
+    }
+    setMsg(null);
+    setCart((c) => c.map((x) => (x.product.id === id ? { ...x, list, price: undefined } : x)));
+  };
+  const setLinePrice = (id: number, price: number | undefined) =>
+    setCart((c) => c.map((x) => {
+      if (x.product.id !== id) return x;
+      // si queda igual al de la lista, no es un precio editado
+      const same = price !== undefined && Math.abs(price - listPriceOf(x.product, x.list ?? priceList)) < 0.005;
+      return { ...x, price: same ? undefined : price };
+    }));
+  // Lista general (botones de la derecha): se aplica a todo el carrito y borra lo elegido/editado por línea
+  const changePriceList = (v: "retail" | "wholesale") => {
+    setPriceList(v);
+    setCart((c) => c.map((l) => ({ ...l, list: undefined, price: undefined })));
+  };
   const inCart = (id: number) => cart.find((l) => l.product.id === id)?.quantity || 0;
 
   const addQuick = (name: string, price: number, qty: number) => {
@@ -715,7 +756,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   const remove = (id: number) => setCart((c) => c.filter((l) => l.product.id !== id));
 
   // Totales
-  const subtotal = r2(cart.reduce((s, l) => s + unitPrice(l.product) * l.quantity, 0));
+  const subtotal = r2(cart.reduce((s, l) => s + linePrice(l) * l.quantity, 0));
   const discRaw = parseNum(discInput);
   const discount = r2(Math.min(subtotal, Math.max(0, discMode === "%" ? (subtotal * discRaw) / 100 : discRaw)));
   const total = r2(subtotal - discount);
@@ -733,7 +774,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
   // Cliente mayorista → pasa solo a lista mayorista
   const pickCustomer = (c: PickedCustomer | null) => {
     setCustomer(c);
-    if (c?.customer_type === "wholesale") setPriceList("wholesale");
+    if (c?.customer_type === "wholesale") changePriceList("wholesale");
   };
 
   // Antes de cobrar se muestra una ventana de confirmación con el resumen de la venta.
@@ -756,7 +797,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
         body: JSON.stringify({
           items: cart.map((l) => l.product.quick
             ? { quick: true, name: l.product.name, price: l.product.price_retail, quantity: l.quantity }
-            : { product_id: l.product.id, quantity: l.quantity }),
+            : { product_id: l.product.id, quantity: l.quantity, price_list: lineList(l), ...(l.price !== undefined ? { price: l.price } : {}) }),
           price_list: priceList, discount, payments, customer_id: customer?.id ?? null,
           ...(pedido ? { pedido_id: pedido.id } : {}),
         }),
@@ -949,8 +990,20 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
                               onDone={() => searchRef.current?.focus()} />
                     <button onClick={() => setQty(l.product.id, l.quantity + 1)} disabled={l.quantity >= l.product.stock_quantity} aria-label="Más">+</button>
                   </span>
-                  <span className="r cart-unit">{fmt(unitPrice(l.product))}</span>
-                  <span className="r cart-sub">{fmt(unitPrice(l.product) * l.quantity)}</span>
+                  {l.product.quick ? (
+                    <span className="r cart-unit">{fmt(linePrice(l))}</span>
+                  ) : (
+                    <span className="cart-price">
+                      <button type="button" className={`cart-list ${lineList(l) === "wholesale" ? "may" : "min"}`}
+                        onClick={() => setLineList(l.product.id, lineList(l) === "wholesale" ? "retail" : "wholesale")}
+                        title={`Precio ${lineList(l) === "wholesale" ? "mayorista" : "minorista"}: tocá para cambiar a ${lineList(l) === "wholesale" ? "minorista" : "mayorista"}`}>
+                        {lineList(l) === "wholesale" ? "May" : "Min"}
+                      </button>
+                      <PriceInput value={linePrice(l)} edited={l.price !== undefined} onCommit={(n) => setLinePrice(l.product.id, n)}
+                                  onDone={() => searchRef.current?.focus()} />
+                    </span>
+                  )}
+                  <span className="r cart-sub">{fmt(linePrice(l) * l.quantity)}</span>
                   <button className="cart-x" onClick={() => remove(l.product.id)} title="Quitar" aria-label="Quitar">✕</button>
                 </div>
               ))}
@@ -968,8 +1021,8 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
 
         <label style={label}>LISTA DE PRECIOS</label>
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
-          <button onClick={() => setPriceList("wholesale")} style={seg(priceList === "wholesale")}>Mayorista</button>
-          <button onClick={() => setPriceList("retail")} style={seg(priceList === "retail")}>Minorista</button>
+          <button onClick={() => changePriceList("wholesale")} style={seg(priceList === "wholesale")}>Mayorista</button>
+          <button onClick={() => changePriceList("retail")} style={seg(priceList === "retail")}>Minorista</button>
         </div>
 
         <label style={label}>DESCUENTO</label>
@@ -1023,7 +1076,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
 
         {/* Módulos opcionales (por ejemplo, venta a cuenta corriente) */}
         <Slot name="pos.cobro"
-          cart={cart.map((l) => ({ product_id: l.product.id, name: l.product.name, quantity: l.quantity, unit_price: unitPrice(l.product) }))}
+          cart={cart.map((l) => ({ product_id: l.product.id, name: l.product.name, quantity: l.quantity, unit_price: linePrice(l), price_list: lineList(l), ...(l.price !== undefined ? { price: l.price } : {}) }))}
           customer={customer} priceList={priceList} discount={discount} subtotal={subtotal} total={total}
           ready={cart.length > 0 && !busy}
           onDone={(sale: { id: number; total: number }, text?: string) => {
@@ -1063,7 +1116,8 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
             sendWa={confirmWa} total={total} subtotal={subtotal} discount={discount}
             discLabel={discMode === "%" && discRaw > 0 ? `Descuento ${String(discRaw).replace(".", ",")}%` : "Descuento"}
             lines={cart.length} units={cart.reduce((a, l) => a + l.quantity, 0)}
-            customer={customer?.name || "Consumidor final"} priceList={priceList === "wholesale" ? "Mayorista" : "Minorista"}
+            customer={customer?.name || "Consumidor final"}
+            priceList={(() => { const ls = new Set(cart.filter((l) => !l.product.quick).map(lineList)); const v = ls.size === 1 ? [...ls][0] : null; return v ? (v === "wholesale" ? "Mayorista" : "Minorista") : ls.size > 1 ? "Mixta (según cada artículo)" : priceList === "wholesale" ? "Mayorista" : "Minorista"; })()}
             cash={cashAmt} transfer={transferAmt} change={change} print={autoTicket}
             onConfirm={() => charge(confirmWa)}
             onCancel={() => { setConfirmWa(null); setTimeout(() => searchRef.current?.focus(), 50); }} />
@@ -1798,7 +1852,7 @@ export const POS_CSS = `
   /* Tabla de la venta actual: compacta, para ver muchos productos */
   .cart-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #eef0f3}
   .cart-table{overflow-y:auto;min-height:0;flex:1}
-  .cart-row{display:grid;grid-template-columns:minmax(0,1fr) 112px 92px 104px 30px;gap:8px;align-items:center;padding:6px 16px;border-bottom:1px solid #f3f4f6;font-size:13px}
+  .cart-row{display:grid;grid-template-columns:minmax(0,1fr) 112px 140px 104px 30px;gap:8px;align-items:center;padding:6px 16px;border-bottom:1px solid #f3f4f6;font-size:13px}
   .cart-row.flash{background:#ecfeff}
   .cart-th{position:sticky;top:0;z-index:1;background:#fafbfc;font-size:11px;font-weight:700;color:#98a2b3;text-transform:uppercase;letter-spacing:.03em;padding-top:7px;padding-bottom:7px}
   .cart-row .r{text-align:right}
@@ -1811,6 +1865,11 @@ export const POS_CSS = `
   .cart-qty button:disabled{color:#d0d5dd;cursor:default}
   .cart-qty input{width:42px;height:100%;border:0;border-left:1px solid #e5e7eb;border-right:1px solid #e5e7eb;text-align:center;font-weight:700;font-size:14px;font-family:inherit}
   .cart-unit{color:#667085;white-space:nowrap}
+  .cart-price{display:flex;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
+  .cart-list{flex:0 0 auto;height:28px;min-width:38px;padding:0 6px;border-radius:7px;border:1px solid #bcd2ea;background:#e8f1fb;color:#0f4c8a;font-size:11px;font-weight:800;cursor:pointer;font-family:inherit}
+  .cart-list.may{background:#f3e8ff;border-color:#d8b4fe;color:#7c3aed}
+  .cart-pin{width:84px;min-width:0;height:28px;border:1px solid #e5e7eb;border-radius:7px;text-align:right;padding:0 7px;font-size:13px;font-weight:600;color:#344054;font-family:inherit}
+  .cart-pin.edited{border-color:#f59e0b;background:#fffbeb;color:#92400e}
   .cart-sub{font-weight:800;white-space:nowrap}
   .cart-x{width:28px;height:28px;border:0;border-radius:7px;background:#fef2f2;color:#ef4444;cursor:pointer;font-size:12px}
   @media(max-width:640px){

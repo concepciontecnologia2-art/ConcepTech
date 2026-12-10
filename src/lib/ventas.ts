@@ -5,9 +5,12 @@
 // ═══════════════════════════════════════════════════════════════════
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
-import { withTransaction, getOpenSessionId, PosError, toCents, fromCents } from "@/lib/pos";
+import { withTransaction, getOpenSessionId, cerrarCajaVencida, PosError, toCents, fromCents } from "@/lib/pos";
 
-type ItemIn = { product_id?: number; quantity: number; quick?: boolean; name?: string; price?: number };
+// Cada línea con producto puede traer su propia lista (price_list) y, si se editó a mano, un precio (price).
+// La lista se valida contra la base; el precio manual se acepta tal cual (hasta $100.000.000).
+type ItemIn = { product_id?: number; quantity: number; quick?: boolean; name?: string; price?: number; price_list?: string };
+type ProdLine = { id: number; qty: number; list: "retail" | "wholesale"; overrideCents: number | null };
 // "Artículo rápido": algo que no está cargado en el sistema. Se vende con el nombre y precio
 // que se escriben en el momento; no toca stock (queda en la venta y en el ticket).
 type QuickLine = { name: string; qty: number; unitCents: number };
@@ -37,8 +40,9 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
   if (!Array.isArray(b.items) || b.items.length === 0)
     throw new PosError("La venta no tiene productos");
 
-  // Agrupa líneas repetidas del mismo producto
+  // Agrupa líneas repetidas del mismo producto (misma lista y mismo precio)
   const qtyById = new Map<number, number>();
+  const prodLines = new Map<string, ProdLine>();
   const quick: QuickLine[] = [];
   for (const it of b.items as ItemIn[]) {
     if (it && it.quick) {
@@ -56,6 +60,16 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     if (!Number.isInteger(id) || id <= 0) throw new PosError("Producto inválido");
     if (!Number.isInteger(qty) || qty <= 0) throw new PosError("Cantidad inválida");
     qtyById.set(id, (qtyById.get(id) || 0) + qty);
+    const list: "retail" | "wholesale" = it.price_list === "wholesale" ? "wholesale" : it.price_list === "retail" ? "retail" : priceList;
+    let overrideCents: number | null = null;
+    if (it.price !== undefined && it.price !== null && (it.price as unknown) !== "") {
+      overrideCents = toCents(it.price);
+      if (!Number.isFinite(overrideCents) || overrideCents <= 0 || overrideCents > toCents(100_000_000))
+        throw new PosError("Precio inválido");
+    }
+    const key = `${id}|${list}|${overrideCents ?? ""}`;
+    const prev = prodLines.get(key);
+    if (prev) prev.qty += qty; else prodLines.set(key, { id, qty, list, overrideCents });
   }
   const ids = [...qtyById.keys()];
 
@@ -80,6 +94,9 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     if (!cu.active) throw new PosError("El cliente elegido está desactivado");
   }
   if (opt.requireCustomer && !customerId) throw new PosError("Elegí el cliente");
+
+  // Si quedó una caja abierta de un día anterior, se cierra sola (00:00) antes de vender
+  await cerrarCajaVencida();
 
   // ── Transacción ──
   return withTransaction(async (c) => {
@@ -129,15 +146,22 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     ) : { rows: [] as any[] };
     if (products.length !== ids.length) throw new PosError("Uno de los productos ya no existe", 404);
 
-    let subtotalCents = 0;
-    const lines = products.map((p: any) => {
-      const qty = qtyById.get(p.id)!;
-      if (p.stock_quantity < qty)
+    // El stock se controla por producto (sumando todas sus líneas, aunque tengan distinto precio)
+    for (const p of products) {
+      if (p.stock_quantity < qtyById.get(p.id)!)
         throw new PosError(`Stock insuficiente: ${p.name} (quedan ${p.stock_quantity})`, 409);
-      const unitCents = toCents(priceList === "wholesale" ? p.price_wholesale : p.price_retail);
-      const lineCents = unitCents * qty;
+    }
+    const byId = new Map<number, any>(products.map((p: any) => [p.id, p]));
+    let subtotalCents = 0;
+    const lines = [...prodLines.values()].map((pl) => {
+      const p = byId.get(pl.id)!;
+      const listCents = toCents(pl.list === "wholesale" ? p.price_wholesale : p.price_retail);
+      const unitCents = pl.overrideCents ?? listCents;
+      if (!(unitCents > 0))
+        throw new PosError(`${p.name} no tiene precio ${pl.list === "wholesale" ? "mayorista" : "minorista"} cargado`);
+      const lineCents = unitCents * pl.qty;
       subtotalCents += lineCents;
-      return { p, qty, unitCents, lineCents };
+      return { p, qty: pl.qty, unitCents, lineCents };
     });
     for (const q of quick) subtotalCents += q.unitCents * q.qty;
 
@@ -150,10 +174,12 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
         `Los pagos ($${fromCents(paidCents).toLocaleString("es-AR")}) no coinciden con el total ($${fromCents(totalCents).toLocaleString("es-AR")})`
       );
 
+    const listas = new Set([...prodLines.values()].map((l) => l.list));
+    const headerList = listas.size === 1 ? [...listas][0] : priceList;
     const { rows: [s] } = await c.query(
       `INSERT INTO sales (cash_session_id, customer_id, price_list, subtotal, discount, total, notes, seller_name)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, created_at`,
-      [sessionId, customerId, priceList,
+      [sessionId, customerId, headerList,
        fromCents(subtotalCents), fromCents(discountCents), fromCents(totalCents),
        [notaPedido, b.notes ? String(b.notes) : ""].filter(Boolean).join(" · ").slice(0, 500) || null, opt.seller]
     );

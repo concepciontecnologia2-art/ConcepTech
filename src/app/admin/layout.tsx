@@ -16,7 +16,8 @@ import PasswordInput from "@/components/PasswordInput";
 import { ConfigContext } from "@/components/admin/useConfig";
 import { CONFIG_DEFAULTS, type Config } from "@/lib/config";
 
-type Badges = { pendingOrders: number; sinFoto: number; lowStock: number; cajaAbierta: boolean; toReorder?: number };
+type LastOrder = { id: number; name: string; total: number; sale_type?: string };
+type Badges = { pendingOrders: number; sinFoto: number; lowStock: number; cajaAbierta: boolean; toReorder?: number; lastOrder?: LastOrder | null };
 
 // Pestañas internas de algunas secciones
 const SUBNAV: Record<string, { href: string; label: string; badge?: (b: Badges) => number | null }[]> = {
@@ -237,6 +238,59 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return () => window.removeEventListener("admin:refresh-badges", now);
   }, [loadBadges]);
 
+  // ── Aviso de pedidos web nuevos ──
+  // Se consulta el panel cada 45 s. Cuando entra un pedido: cartel arriba, sonido y (si se activó) aviso del navegador.
+  // Se recuerda hasta qué pedido se avisó, así también avisa los que llegaron con el panel cerrado.
+  useEffect(() => {
+    if (!user) return;
+    const t = setInterval(() => loadBadges(true), 45_000);
+    return () => clearInterval(t);
+  }, [user, loadBadges]);
+
+  const [newOrder, setNewOrder] = useState<{ order: LastOrder; count: number } | null>(null);
+  const [notifPerm, setNotifPerm] = useState<string>("granted");
+  useEffect(() => { try { setNotifPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission); } catch { setNotifPerm("unsupported"); } }, []);
+  const seenOrder = useRef<number | null>(null);
+  const lastOrderId = badges.lastOrder?.id ?? null;
+  useEffect(() => {
+    const o = badges.lastOrder;
+    if (!user || !o) return;
+    if (seenOrder.current === null) {
+      let stored = 0;
+      try { stored = Number(localStorage.getItem("ct_last_order_seen")) || 0; } catch {}
+      seenOrder.current = stored;
+      if (!stored) { try { localStorage.setItem("ct_last_order_seen", String(o.id)); } catch {} seenOrder.current = o.id; return; }
+    }
+    if (o.id <= seenOrder.current) return;
+    const count = Math.max(1, badges.pendingOrders);
+    seenOrder.current = o.id;
+    try { localStorage.setItem("ct_last_order_seen", String(o.id)); } catch {}
+    setNewOrder({ order: o, count });
+    window.dispatchEvent(new Event("admin:new-order"));
+    // Sonido corto (dos tonos)
+    try {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      const ctx = new AC();
+      [880, 1175].forEach((f, i) => {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.frequency.value = f; osc.type = "sine"; osc.connect(g); g.connect(ctx.destination);
+        const t0 = ctx.currentTime + i * 0.18;
+        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+        osc.start(t0); osc.stop(t0 + 0.17);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 800);
+    } catch {}
+    // Aviso del navegador (solo si el usuario lo activó)
+    try {
+      if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+        const n = new Notification("🛒 Nuevo pedido web", { body: `#${o.id} · ${o.name} · ${new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(o.total)}`, tag: "pedido-web" });
+        n.onclick = () => { window.focus(); n.close(); };
+      }
+    } catch {}
+  }, [lastOrderId, user]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!newOrder) return; const t = setTimeout(() => setNewOrder(null), 30_000); return () => clearTimeout(t); }, [newOrder]);
+  const askNotif = () => { try { Notification.requestPermission().then((p) => setNotifPerm(p)); } catch {} };
+
   // Pantallas angostas: deja visible la pestaña de la sección actual
   useEffect(() => {
     document.querySelector(".adm-tab.active")?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -298,6 +352,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <ConfigContext.Provider value={{ config, loaded: configLoaded, reload: reloadConfig, setConfig }}>
       <div className={`adm${config.ui_zebra ? " zebra" : ""}`}>
         {style}
+
+        {newOrder && (
+          <div role="alert" style={{ position: "fixed", top: 12, right: 12, zIndex: 9999, width: "min(360px, calc(100vw - 24px))", background: "#fff", border: "2px solid #f59e0b", borderRadius: 14, boxShadow: "0 10px 30px rgba(0,0,0,.25)", padding: "12px 14px", fontFamily: "inherit" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ fontSize: 14, fontWeight: 800, color: "#b45309" }}>🛒 Nuevo pedido web #{newOrder.order.id}</p>
+                <p style={{ fontSize: 13, color: "#374151", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {newOrder.order.name} · {new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 }).format(newOrder.order.total)}{newOrder.order.sale_type === "wholesale" ? " · mayorista" : ""}
+                </p>
+                {newOrder.count > 1 && <p style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{newOrder.count} pedidos esperando confirmación</p>}
+              </div>
+              <button onClick={() => setNewOrder(null)} aria-label="Cerrar" style={{ border: 0, background: "none", fontSize: 18, cursor: "pointer", color: "#9ca3af", lineHeight: 1 }}>✕</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+              <Link href="/admin/pedidos" onClick={() => setNewOrder(null)} style={{ padding: "8px 14px", borderRadius: 9, background: "#f59e0b", color: "#fff", fontWeight: 700, fontSize: 13, textDecoration: "none" }}>Ver pedidos</Link>
+              {notifPerm === "default" && (
+                <button onClick={askNotif} style={{ padding: "8px 12px", borderRadius: 9, border: "1px solid #d1d5db", background: "#f9fafb", fontSize: 12, fontWeight: 600, cursor: "pointer", color: "#374151", fontFamily: "inherit" }}>🔔 Avisarme aunque esté en otra pestaña</button>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="adm-top" ref={topRef}>
           <header className="adm-head">

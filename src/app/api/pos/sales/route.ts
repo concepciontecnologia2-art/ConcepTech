@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getSessionUser, getOwner } from "@/lib/auth";
-import { requireUser, requireOwner, errorResponse, getOpenSessionId, PosError } from "@/lib/pos";
+import { requireUser, requireOwner, errorResponse, getOpenSessionId, cerrarCajaVencida, PosError } from "@/lib/pos";
 import { registrarVenta } from "@/lib/ventas";
 export const dynamic = "force-dynamic";
 
@@ -106,6 +106,7 @@ export async function GET(req: NextRequest) {
     const param = req.nextUrl.searchParams.get("session_id");
     if (param && !/^\d{1,9}$/.test(param)) throw new PosError("Caja inválida");
     const isAdmin = !!getOwner(req);
+    if (!(param && isAdmin)) await cerrarCajaVencida();
     const sessionId = param && isAdmin ? Number(param) : await getOpenSessionId(pool);
     if (!sessionId) return NextResponse.json([]);
 

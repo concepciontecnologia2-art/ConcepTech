@@ -1,6 +1,6 @@
 // POST → cerrar la caja abierta con arqueo { counted_cash, closed_by?, notes? }
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner, errorResponse, withTransaction, getSessionSummary, getOpenSessionId, PosError, round2 } from "@/lib/pos";
+import { requireOwner, errorResponse, withTransaction, getSessionSummary, getOpenSessionId, cerrarCajaVencida, PosError, round2 } from "@/lib/pos";
 import { getAdmin } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,7 @@ export async function POST(req: NextRequest) {
     if (b.counted_cash === undefined || b.counted_cash === "" || !Number.isFinite(counted) || counted < 0)
       throw new PosError("Ingresá el efectivo contado en caja");
 
+    await cerrarCajaVencida();
     const result = await withTransaction(async (c) => {
       // FOR UPDATE: bloquea la sesión para que no entren ventas mientras se cierra
       const id = await getOpenSessionId(c, "FOR UPDATE");
