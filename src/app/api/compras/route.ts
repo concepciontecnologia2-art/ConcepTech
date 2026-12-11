@@ -79,10 +79,18 @@ export async function POST(req: NextRequest) {
       if (!productId && !create) throw new PosError(`Renglón ${n}: elegí un artículo o marcá "crear nuevo"`);
       if (create && (create.name.length < 2 || !Number.isInteger(create.category_id))) throw new PosError(`Renglón ${n}: el artículo nuevo necesita nombre y categoría`);
       if (create && !(unitCost && unitCost > 0)) throw new PosError(`Renglón ${n}: el artículo nuevo necesita costo`);
+      // % de ganancia propio de este renglón (opcional): manda sobre el general y sobre el % que ya tenía el artículo
+      const ownPct = (v: unknown, label: string) => {
+        if (v === null || v === undefined || v === "") return null;
+        const x = Number(v);
+        if (!Number.isFinite(x) || x < -50 || x > 1000) throw new PosError(`Renglón ${n}: revisá el % ${label}`);
+        return x;
+      };
       return {
         raw: String(l?.raw_description || create?.name || "").slice(0, 500) || "—",
         quantity, unitCost: unitCost === null ? null : Math.round(unitCost * (1 + iva / 100) * 100) / 100,
         productId, create, updateCost: l?.update_cost !== false,
+        retailPct: ownPct(l?.retail_pct, "minorista"), wholesalePct: ownPct(l?.wholesale_pct, "mayorista"),
       };
     });
 
@@ -140,7 +148,7 @@ export async function POST(req: NextRequest) {
           const { rows: [np] } = await db.query(
             `INSERT INTO products (name, category_id, price_retail, price_wholesale, cost_price, supplier_id, sku, stock_quantity, available, stock_level)
              VALUES ($1, $2, $3, $4, $5, $6, $7, 0, TRUE, 'bajo') RETURNING id`,
-            [l.create.name, l.create.category_id, round10(cost * (1 + rPct / 100)), round10(cost * (1 + wPct / 100)), cost, supplierId, sku]
+            [l.create.name, l.create.category_id, round10(cost * (1 + (l.retailPct ?? rPct) / 100)), round10(cost * (1 + (l.wholesalePct ?? wPct) / 100)), cost, supplierId, sku]
           );
           pid = np.id; stock.set(pid, 0); created++;
         }
@@ -152,19 +160,27 @@ export async function POST(req: NextRequest) {
         const vals: unknown[] = [pid, after];
         if (l.unitCost !== null && l.unitCost > 0 && (l.updateCost || l.create)) {
           vals.push(l.unitCost); sets.push(`cost_price = $${vals.length}`);
+          // Precios nuevos según el modo elegido…
+          let newRetail: number | null = null, newWholesale: number | null = null;
           if (mode === "margin" && !l.create) {
             // Mismo % de ganancia que ya tiene el artículo (si no tenía costo cargado, se dejan los precios como están)
             const cur = current.get(pid)!;
             const np = newSalePrice("margin", cur, l.unitCost, rPct, wPct);
             if (!np.skipped && cur.cost_price !== l.unitCost) {   // si el costo no cambió, no se tocan los precios
-              vals.push(np.retail); sets.push(`price_retail = $${vals.length}`);
-              if (np.wholesale !== null) { vals.push(np.wholesale); sets.push(`price_wholesale = $${vals.length}`); }
+              newRetail = np.retail; newWholesale = np.wholesale;
             }
           }
           if (mode === "pct" && !l.create) {
-            vals.push(round10(l.unitCost * (1 + rPct / 100))); sets.push(`price_retail = $${vals.length}`);
-            vals.push(round10(l.unitCost * (1 + wPct / 100))); sets.push(`price_wholesale = $${vals.length}`);
+            newRetail = round10(l.unitCost * (1 + rPct / 100));
+            newWholesale = round10(l.unitCost * (1 + wPct / 100));
           }
+          // …y el % propio del renglón manda sobre todo lo anterior
+          if (!l.create) {
+            if (l.retailPct !== null) newRetail = round10(l.unitCost * (1 + l.retailPct / 100));
+            if (l.wholesalePct !== null) newWholesale = round10(l.unitCost * (1 + l.wholesalePct / 100));
+          }
+          if (newRetail !== null) { vals.push(newRetail); sets.push(`price_retail = $${vals.length}`); }
+          if (newWholesale !== null) { vals.push(newWholesale); sets.push(`price_wholesale = $${vals.length}`); }
         }
         if (supplierId) { vals.push(supplierId); sets.push(`supplier_id = COALESCE(supplier_id, $${vals.length})`); }
         await db.query(`UPDATE products SET ${sets.join(", ")} WHERE id = $1`, vals);

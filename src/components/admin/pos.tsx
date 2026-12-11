@@ -952,7 +952,7 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
           <div className="ped-banner">
             <div>
               <b>🛒 Venta del pedido web #{pedido.id}</b> · {pedido.customer_name} · el pedido era de {fmt(pedido.total)}
-              <div className="ped-sub">Revisá los productos y cobrá: el pedido queda <b>Completado y pagado</b>. El stock que el pedido tenía reservado se usa para esta venta.</div>
+              <div className="ped-sub">Revisá los productos y cobrá: el pedido queda <b>Completado y pagado</b>. El stock se descuenta recién con esta venta.</div>
               {pedido.missing.length > 0 && <div className="ped-warn">No están más en el sistema (no se cargaron): {pedido.missing.join(", ")}</div>}
               {pedido.changed.length > 0 && <div className="ped-warn">Cambió el precio desde el pedido (se cobra el de hoy): {pedido.changed.join(", ")}</div>}
             </div>

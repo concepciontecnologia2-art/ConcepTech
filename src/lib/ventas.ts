@@ -104,10 +104,11 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
     const sessionId = await getOpenSessionId(c, "FOR SHARE");
     if (!sessionId) throw new PosError("No hay una caja abierta. Abrí la caja para vender.", 409);
 
-    // Pedido web → venta: se devuelve al stock lo que el pedido tenía reservado
+    // Pedido web → venta. Los pedidos nuevos no descuentan stock (se descuenta con esta venta).
+    // Solo los pedidos viejos que ya tenían stock descontado (stock_reserved) lo devuelven acá, para no descontar dos veces.
     let notaPedido = "";
     if (opt.pedidoId) {
-      const { rows: [o] } = await c.query(`SELECT id, status, items FROM orders WHERE id = $1 FOR UPDATE`, [opt.pedidoId]);
+      const { rows: [o] } = await c.query(`SELECT id, status, items, stock_reserved FROM orders WHERE id = $1 FOR UPDATE`, [opt.pedidoId]);
       if (!o) throw new PosError("El pedido web ya no existe", 404);
 
     // ¿Ya se pasó a venta? (la venta queda anotada "Pedido web #N")
@@ -121,7 +122,8 @@ export async function registrarVenta(b: VentaInput, opt: VentaOpciones) {
         const id = Number(it.id), qty = Number(it.qty);
         if (Number.isInteger(id) && qty > 0) res.set(id, (res.get(id) || 0) + qty);
       }
-      if (o.status === "cancelled") res.clear();
+      if (o.status === "cancelled" || !o.stock_reserved) res.clear();
+      if (res.size) await c.query(`UPDATE orders SET stock_reserved = FALSE WHERE id = $1`, [o.id]);
       for (const id of [...res.keys()].sort((a, b) => a - b)) {
         const qty = res.get(id)!;
         const { rows: [u] } = await c.query(

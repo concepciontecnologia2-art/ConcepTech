@@ -1,7 +1,7 @@
 // GET → arma los datos para pasar un pedido web a una venta en "Ventas"
 // Devuelve el pedido, el cliente (lo crea si todavía no existía, por teléfono) y cada producto
-// con el stock que tendrá disponible al cobrar (el stock actual + lo que el pedido ya tenía reservado).
-// Al cobrar, Ventas manda pedido_id: se devuelve lo reservado y se descuenta lo que realmente se vendió,
+// con el stock que tendrá disponible al cobrar (el stock actual; los pedidos nuevos no reservan stock).
+// Al cobrar, Ventas manda pedido_id: se descuenta lo que realmente se vendió,
 // y el pedido queda "Completado" y pagado (ver lib/ventas.ts).
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, { params }: P) {
     if (!/^\d{1,9}$/.test(raw)) throw new PosError("Pedido inválido", 404);
     const { rows: [o] } = await pool.query(
       `SELECT id, customer_name, phone, email, address, sale_type, delivery_type, status, paid,
-              total::float AS total, items
+              total::float AS total, items, stock_reserved
        FROM orders WHERE id = $1`, [Number(raw)]
     );
     if (!o) throw new PosError("El pedido no existe", 404);
@@ -55,8 +55,8 @@ export async function GET(req: NextRequest, { params }: P) {
       if (seen.has(id)) continue;
       seen.add(id);
       const qty = qtyById.get(id) || 0;
-      // Lo que el pedido tiene reservado vuelve al cobrar (salvo que esté cancelado: ya se devolvió)
-      const reserved = o.status === "cancelled" ? 0 : qty;
+      // Solo los pedidos viejos con stock ya descontado lo devuelven al cobrar; los nuevos no reservan nada
+      const reserved = o.status === "cancelled" || !o.stock_reserved ? 0 : qty;
       lines.push({
         product: { ...p, stock_quantity: p.stock_quantity + reserved },
         quantity: qty,

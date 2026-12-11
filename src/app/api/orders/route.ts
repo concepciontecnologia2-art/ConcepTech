@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
     const order = await withTransaction(async (c) => {
       const { rows: products } = await c.query(
         `SELECT id, name, available, stock_quantity, price_retail, price_wholesale
-         FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`,
+         FROM products WHERE id = ANY($1::int[]) ORDER BY id`,
         [ids]
       );
       if (products.length !== ids.length) throw new PosError("Uno de los productos ya no está disponible", 409);
@@ -120,24 +120,16 @@ export async function POST(req: NextRequest) {
         const priceCents = toCents(saleType === "wholesale" ? p.price_wholesale : p.price_retail);
         totalCents += priceCents * qty;
         // Mismo formato que ya usa el panel: { id, name, qty, price }
-        return { id: p.id, name: p.name, qty, price: fromCents(priceCents), stock_before: p.stock_quantity };
+        return { id: p.id, name: p.name, qty, price: fromCents(priceCents) };
       });
 
       const { rows: [o] } = await c.query(
         `INSERT INTO orders (customer_name, phone, email, sale_type, delivery_type, address, items, total)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
         [customerName, phone, typeof b.email === "string" && b.email ? b.email.slice(0, 150) : null, saleType, deliveryType, address,
-         JSON.stringify(items.map(({ stock_before, ...i }) => i)), fromCents(totalCents)]
+         JSON.stringify(items), fromCents(totalCents)]
       );
-
-      for (const it of items) {
-        await c.query(`UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2`, [it.qty, it.id]);
-        await c.query(
-          `INSERT INTO stock_movements (product_id, quantity_change, stock_before, stock_after, type, reference_id)
-           VALUES ($1, $2, $3, $4, 'sale_web', $5)`,
-          [it.id, -it.qty, it.stock_before, it.stock_before - it.qty, o.id]
-        );
-      }
+      // El pedido web NO descuenta stock: se descuenta recién cuando se arma la venta (o se vende en el local).
       return o;
     });
 

@@ -10,6 +10,7 @@ const PT_ES: Record<string, string> = {
   tampa: "Tapa", conec: "Conector", com: "con", sem: "sin",
   cinza: "Gris", branco: "Blanco", branca: "Blanca", vermelho: "Rojo", vermelha: "Roja",
   grafite: "Grafito", dourado: "Dorado", prata: "Plateado", rosa: "Rosa", verde: "Verde",
+  aro: "Marco", aros: "Marcos",   // pedido del cliente: en los nombres, "aro" va como "marco"
   diagnosticavel: "con diagnóstico", carregador: "Cargador", fone: "Auricular", capinha: "Funda", pelicula: "Templado",
 };
 const sinAcento = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");

@@ -45,6 +45,7 @@ Reglas:
     "BLUE" → "Azul", "RED" → "Rojo", "WHITE" → "Blanco", "GREY"/"CINZA" → "Gris", "PRETO"/"BLACK" en una tapa o funda → "Negro".
   · En pantallas, módulos y frontales BORRÁ la palabra "PRETO" (y "BLACK"): no la traduzcas, no hace falta.
   · Escribí completas las marcas abreviadas: "SAM" → "Samsung", "MOTO" → "Motorola", "XIAOMI REDMI" queda igual.
+  · "ARO" / "AROS" → "Marco" / "Marcos" (siempre se escribe "marco", nunca "aro").
   · "ORI" → "Original". Mantené modelos, códigos y medidas exactamente como están (A04, G24 Power, 14C, 5G, 4G).
   · Formato de título: primera letra en mayúscula, sin MAYÚSCULAS sostenidas (ej. "Frontal Samsung A04 Original").
   · Sacá símbolos sueltos que no aportan ("&&", "**", comillas).
@@ -112,8 +113,6 @@ async function callModel(model: string, key: string, parts: unknown[], schema: u
 
 const imageParts = (images: InvoiceImage[]) => images.map((i) => ({ inline_data: { mime_type: i.mime, data: i.data } }));
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Llama a Gemini y devuelve el JSON que respondió (con errores en castellano) */
 export async function askGemini(parts: unknown[], schema: unknown, what = "el archivo"): Promise<any> {
   const key = process.env.GEMINI_API_KEY;
@@ -128,50 +127,35 @@ export async function askGemini(parts: unknown[], schema: unknown, what = "el ar
   const left = () => 55_000 - (Date.now() - t0);
   let res: Response | null = null;
   let lastErr: any = null;
-  const maxRoundRetries = 2;
-
-  for (let round = 0; round <= maxRoundRetries && left() > 8_000; round++) {
-    for (let i = 0; i < models.length && left() > 8_000; i++) {
-      const model = models[i];
-      const ts = Date.now();
-      // al primero se le dan hasta 25 s; si no contesta, queda tiempo para otro modelo
-      const timeout = Math.min(left() - 2_000, i < models.length - 1 ? 25_000 : 55_000);
-      try {
-        let r = await callModel(model, key, parts, schema, true, timeout);
-        if (r.status === 400) {
-          const peek: any = await r.clone().json().catch(() => ({}));
-          // ese modelo no acepta la opción de "pensar menos": se repite sin ella
-          if (/thinking/i.test(peek?.error?.message || "")) r = await callModel(model, key, parts, schema, false, Math.max(5_000, left() - 2_000));
-        }
-        console.log(`[gemini] ${model} → ${r.status} en ${((Date.now() - ts) / 1000).toFixed(1)}s`);
-        res = r;
-        if (r.status === 404) {
-          // "...no longer available... use models/gemini-X instead" → se prueba ese a continuación
-          const peek: any = await r.clone().json().catch(() => ({}));
-          const sug = String(peek?.error?.message || "").match(/use models\/([\w.-]+)/i)?.[1];
-          if (sug && !models.includes(sug)) models.splice(i + 1, 0, sug);
-          console.error(`[gemini] ${model} ya no está disponible${sug ? `; probando ${sug}` : ""}. Conviene poner GEMINI_MODEL=${sug || "gemini-3.5-flash-lite"} en el .env`);
-        }
-        // 404 = modelo inexistente · 500/503 = Google saturado → se prueba el siguiente con pequeña pausa
-        if ([404, 500, 503].includes(r.status) && i < models.length - 1) {
-          const pause = Math.min(left() - 2_000, 700 + Math.floor(Math.random() * 400));
-          if (pause > 0) await sleep(pause);
-          continue;
-        }
-        break;
-      } catch (e: any) {
-        lastErr = e;
-        console.error(`[gemini] ${model} sin respuesta tras ${((Date.now() - ts) / 1000).toFixed(1)}s:`, e?.name, e?.cause?.code || e?.message);
+  for (let i = 0; i < models.length && left() > 8_000; i++) {
+    const model = models[i];
+    const ts = Date.now();
+    // al primero se le dan hasta 25 s; si no contesta, queda tiempo para otro modelo
+    const timeout = Math.min(left() - 2_000, i < models.length - 1 ? 25_000 : 55_000);
+    try {
+      let r = await callModel(model, key, parts, schema, true, timeout);
+      if (r.status === 400) {
+        const peek: any = await r.clone().json().catch(() => ({}));
+        // ese modelo no acepta la opción de "pensar menos": se repite sin ella
+        if (/thinking/i.test(peek?.error?.message || "")) r = await callModel(model, key, parts, schema, false, Math.max(5_000, left() - 2_000));
       }
-    }
-
-    if (res && ![500, 503].includes(res.status)) break;
-    if (round < maxRoundRetries && left() > 9_000) {
-      const backoff = Math.min(left() - 2_000, 1_500 * (round + 1) + Math.floor(Math.random() * 600));
-      if (backoff > 0) await sleep(backoff);
+      console.log(`[gemini] ${model} → ${r.status} en ${((Date.now() - ts) / 1000).toFixed(1)}s`);
+      res = r;
+      if (r.status === 404) {
+        // "...no longer available... use models/gemini-X instead" → se prueba ese a continuación
+        const peek: any = await r.clone().json().catch(() => ({}));
+        const sug = String(peek?.error?.message || "").match(/use models\/([\w.-]+)/i)?.[1];
+        if (sug && !models.includes(sug)) models.splice(i + 1, 0, sug);
+        console.error(`[gemini] ${model} ya no está disponible${sug ? `; probando ${sug}` : ""}. Conviene poner GEMINI_MODEL=${sug || "gemini-3.5-flash-lite"} en el .env`);
+      }
+      // 404 = modelo inexistente · 500/503 = Google saturado → se prueba el siguiente
+      if ([404, 500, 503].includes(r.status) && i < models.length - 1) continue;
+      break;
+    } catch (e: any) {
+      lastErr = e;
+      console.error(`[gemini] ${model} sin respuesta tras ${((Date.now() - ts) / 1000).toFixed(1)}s:`, e?.name, e?.cause?.code || e?.message);
     }
   }
-
   if (!res) {
     throw new PosError(
       lastErr?.name === "TimeoutError" || !lastErr
@@ -331,7 +315,7 @@ const SAME_SCHEMA = {
   },
 };
 
-export async function confirmMatches(qs: MatchQuestion[]): Promise> {
+export async function confirmMatches(qs: MatchQuestion[]): Promise<Map<number, number | null>> {
   const out = new Map<number, number | null>();
   if (!qs.length) return out;
   const text = qs.map((q) => `RENGLÓN ${q.linea}: ${q.producto}\n${q.candidatos.map((c) => `  - id ${c.id}: ${c.nombre}`).join("\n")}`).join("\n\n");
@@ -340,7 +324,7 @@ export async function confirmMatches(qs: MatchQuestion[]): Promise> {
     const q = qs.find((x) => x.linea === Number(r?.linea));
     if (!q) continue;
     const id = Number(r?.id);
-    out.set(q.linea, q.candidatos.some((c) => c.id === id) ? id : null);
+    out.set(q.linea, q.candidatos.some((c) => c.id === id) ? id : null);   // solo ids que se le ofrecieron
   }
   return out;
 }

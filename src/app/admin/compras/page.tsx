@@ -20,8 +20,13 @@ type Match = { id: number; name: string; score: number };
 const SMALL = new Set(["a", "de", "del", "la", "el", "y", "o", "en", "con", "para", "por", "x"]);
 const WORDS = new Set(["pro", "max", "mini", "plus", "lite", "kit", "set"]); // palabras, no siglas
 const BRANDS: Record<string, string> = { iphone: "iPhone", ipad: "iPad", airpods: "AirPods", jbl: "JBL", usb: "USB" };
+// En los nombres, "aro" se escribe "marco" (ARO → MARCO, Aro → Marco, aros → marcos)
+const conMarco = (t: string) => t.replace(/(^|[^\p{L}\d])(aro)(s?)(?![\p{L}\d])/giu, (_m, pre: string, w: string, pl: string) => {
+  const base = w === w.toUpperCase() ? "MARCO" : w[0] === w[0].toUpperCase() ? "Marco" : "marco";
+  return pre + base + (pl ? (base === "MARCO" ? "S" : "s") : "");
+});
 function niceName(raw: string) {
-  const t = (raw || "").replace(/\s+/g, " ").trim();
+  const t = conMarco((raw || "").replace(/\s+/g, " ").trim());
   if (!t || t !== t.toUpperCase()) return t;            // si ya viene con minúsculas, se deja como está
   return t.split(" ").map((w, i) => {
     const lw = w.toLowerCase();
@@ -46,6 +51,9 @@ type Line = {
   matches: Match[];
   create: { name: string; category_id: string; sku?: string; ai?: boolean } | null;
   update_cost: boolean;
+  pctOpen?: boolean;      // se está editando el % de ganancia propio de este artículo
+  pctR?: string;          // % minorista propio (manda sobre el general y sobre el que ya tenía el artículo)
+  pctW?: string;          // % mayorista propio
 };
 type Supplier = { id: number; name: string };
 type Category = { id: number; name: string };
@@ -95,6 +103,9 @@ const CSS = `
   .cp-err{padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:13px}
   .cp-ok{padding:10px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:13px}
   .cp-note{font-size:12px;color:#667085}
+  .cp-own{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:12px;color:#344054}
+  .cp-own .cp-in{padding:5px 7px;font-size:13px}
+  .cp-link{margin-top:6px;border:0;background:none;padding:0;color:#0e7490;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;text-align:left}
   .cp-reading{display:flex;align-items:center;gap:12px;padding:20px;font-size:14px;color:#0e7490}
   .cp-spin{width:22px;height:22px;border:3px solid rgba(0,180,216,.25);border-top-color:#00B4D8;border-radius:50%;animation:cpspin .8s linear infinite}
   @keyframes cpspin{to{transform:rotate(360deg)}}
@@ -402,6 +413,9 @@ export default function ComprasPage() {
             product_id: l.create ? null : l.product?.id,
             create: l.create ? { name: l.create.name, category_id: Number(l.create.category_id), sku: l.create.sku || null } : null,
             update_cost: l.update_cost,
+            // % propio de este artículo (vacío = el general / el que ya tenía)
+            retail_pct: l.pctR ? num(l.pctR) : null,
+            wholesale_pct: l.pctW ? num(l.pctW) : null,
           })),
         }),
       });
@@ -600,11 +614,30 @@ export default function ComprasPage() {
                       ) : (
                         <input className="cp-in" placeholder="Descripción (opcional)" value={l.raw} onChange={(e) => upd(l.key, { raw: e.target.value })} />
                       )}
-                      {needsPct && cost > 0 && (l.create || priceMode === "pct") && (
-                        <small className="cp-note" style={{ display: "block", marginTop: 4 }}>
-                          Venta: {fmt(round10(cost * (1 + num(rPct) / 100)))} · May.: {fmt(round10(cost * (1 + num(wPct) / 100)))}
-                        </small>
-                      )}
+                      {(() => {
+                        // Vista previa: con el % propio si lo tiene; si no, con el general (artículos nuevos o modo "mismo % para todos")
+                        const ownR = l.pctR ? num(l.pctR) : null, ownW = l.pctW ? num(l.pctW) : null;
+                        const useGlobal = needsPct && (!!l.create || priceMode === "pct");
+                        const showR = ownR !== null || useGlobal, showW = ownW !== null || useGlobal;
+                        if (!(cost > 0) || !(showR || showW)) return null;
+                        return (
+                          <small className="cp-note" style={{ display: "block", marginTop: 4 }}>
+                            {showR && <>Venta: {fmt(round10(cost * (1 + (ownR ?? num(rPct)) / 100)))}</>}{showR && showW && " · "}{showW && <>May.: {fmt(round10(cost * (1 + (ownW ?? num(wPct)) / 100)))}</>}
+                          </small>
+                        );
+                      })()}
+                      {(l.product || l.create) && cost > 0 && (l.pctOpen || l.pctR || l.pctW ? (
+                        <div className="cp-own">
+                          <b>% propio:</b>
+                          <input className="cp-in" style={{ width: 64 }} value={l.pctR || ""} inputMode="decimal" placeholder="minor."
+                            onChange={(e) => upd(l.key, { pctR: e.target.value.replace(/[^\d.,-]/g, "") })} /> min.
+                          <input className="cp-in" style={{ width: 64 }} value={l.pctW || ""} inputMode="decimal" placeholder="mayor."
+                            onChange={(e) => upd(l.key, { pctW: e.target.value.replace(/[^\d.,-]/g, "") })} /> may.
+                          <button className="cp-x" onClick={() => upd(l.key, { pctOpen: false, pctR: "", pctW: "" })} title="Quitar % propio">×</button>
+                        </div>
+                      ) : (
+                        <button className="cp-link" onClick={() => upd(l.key, { pctOpen: true })}>＋ % de ganancia propio</button>
+                      ))}
                     </div>
                     <div className="cp-c-qty">
                       <span className="cp-mlab">Cant.</span>

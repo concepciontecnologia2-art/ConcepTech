@@ -1,6 +1,7 @@
 // PATCH → actualizar un pedido web (solo admin)
-// Solo se pueden modificar los campos de la lista. Si el pedido pasa a
-// "cancelado" se devuelve el stock; si se reactiva, se vuelve a descontar.
+// Solo se pueden modificar los campos de la lista.
+// Los pedidos nuevos NO descuentan stock (se descuenta al armar la venta). Solo los pedidos viejos que
+// todavía tienen stock descontado (stock_reserved = true) lo devuelven al cancelarse.
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, errorResponse, withTransaction, PosError } from "@/lib/pos";
 export const dynamic = "force-dynamic";
@@ -40,13 +41,14 @@ export async function PATCH(req: NextRequest, { params }: P) {
       const willCancel = b.status === "cancelled";
       const items: { id: number; qty: number; name: string }[] = Array.isArray(prev.items) ? prev.items : [];
 
-      if ("status" in b && wasCancelled !== willCancel && items.length) {
-        // Cancelar → devuelve stock. Reactivar → lo vuelve a descontar (si alcanza).
+      if ("status" in b && wasCancelled !== willCancel && items.length && willCancel && prev.stock_reserved) {
+        // Cancelar un pedido viejo con stock descontado → devuelve ese stock (una sola vez)
+        await c.query(`UPDATE orders SET stock_reserved = FALSE WHERE id = $1`, [orderId]);
         const sorted = [...items].filter((i) => Number(i.id) > 0).sort((a, z) => Number(a.id) - Number(z.id));
         for (const it of sorted) {
           const qty = Number(it.qty) || 0;
           if (qty <= 0) continue;
-          const delta = willCancel ? qty : -qty;
+          const delta = qty;
           const { rows: [u] } = await c.query(
             `UPDATE products SET stock_quantity = stock_quantity + $1
              WHERE id = $2 AND stock_quantity + $1 >= 0
@@ -62,8 +64,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
             `INSERT INTO stock_movements (product_id, quantity_change, stock_before, stock_after, type, reference_id, notes)
              VALUES ($1, $2, $3, $4, $5, $6, $7)`,
             [Number(it.id), delta, u.stock_quantity - delta, u.stock_quantity,
-             willCancel ? "void" : "sale_web", orderId,
-             willCancel ? "Pedido web cancelado" : "Pedido web reactivado"]
+             "void", orderId, "Pedido web cancelado"]
           );
         }
       }
