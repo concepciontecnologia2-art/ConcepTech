@@ -140,6 +140,7 @@ export async function getOpenSessionId(db: Queryable, lock: "" | "FOR SHARE" | "
 // es de un día anterior, se cierra con la hora del cierre del día en que se abrió
 // (00:00 de ese día) y sin arqueo (se toma lo esperado, diferencia 0).
 // Queda registrada en el historial de cierres como "Cierre automático".
+// Y enseguida se abre la caja del nuevo día en $0 ("Apertura automática"), así se puede seguir vendiendo.
 const TZ_CAJA = "America/Argentina/Tucuman";
 
 export async function cerrarCajaVencida(): Promise<boolean> {
@@ -172,6 +173,12 @@ export async function cerrarCajaVencida(): Promise<boolean> {
            notes = CASE WHEN COALESCE(notes, '') = '' THEN 'Cierre automático a las 00:00' ELSE notes || ' · Cierre automático a las 00:00' END
        WHERE id = $1`,
       [s.id, TZ_CAJA, summary!.expected_cash, summary!.expected_transfer]
+    );
+    // Se vuelve a abrir enseguida: caja nueva del día, en $0, abierta desde las 00:00 de hoy
+    await c.query(
+      `INSERT INTO cash_sessions (opening_amount, opened_by, opened_at, notes)
+       VALUES (0, 'Apertura automática', (date_trunc('day', NOW() AT TIME ZONE $1) AT TIME ZONE $1), 'Apertura automática a las 00:00')`,
+      [TZ_CAJA]
     );
     return true;
   });
