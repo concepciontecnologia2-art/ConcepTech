@@ -1197,6 +1197,7 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
   const [edCli, setEdCli] = useState<PickedCustomer | null>(null);
   const [loading, setLoading] = useState(true);
   const [voiding, setVoiding] = useState<Sale | null>(null);
+  const [voidQty, setVoidQty] = useState<Record<number, string>>({});   // unidades a devolver por producto (id del renglón)
   const [shareId, setShareId] = useState<number | null>(null);
   const [sentIds, setSentIds] = useState<Set<number>>(new Set());   // tickets ya mandados por WhatsApp
   const [q, setQ] = useState("");
@@ -1262,11 +1263,22 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
     finally { setBusy(false); }
   };
 
+  // Abrir "Anular venta": por defecto se devuelven todas las unidades; se puede bajar la cantidad de cada producto
+  const openVoid = (x: Sale) => {
+    setVoiding(x); setReason(""); setErr("");
+    setVoidQty(Object.fromEntries(x.items.filter((i) => i.id).map((i) => [i.id as number, String(i.quantity)])));
+  };
   const doVoid = async () => {
     if (!voiding) return;
     setBusy(true); setErr("");
     try {
-      await api(`/api/pos/sales/${voiding.id}/void`, { method: "POST", body: JSON.stringify({ reason, ...extra }) });
+      const eligible = voiding.items.length > 0 && voiding.items.every((i) => i.id);
+      const sel = eligible ? voiding.items.map((i) => ({ id: i.id as number, quantity: Number(voidQty[i.id as number] || 0), max: i.quantity })) : [];
+      const todo = !eligible || sel.every((x) => x.quantity === x.max);
+      await api(`/api/pos/sales/${voiding.id}/void`, {
+        method: "POST",
+        body: JSON.stringify({ reason, ...(todo ? {} : { items: sel.filter((x) => x.quantity > 0).map(({ id, quantity }) => ({ id, quantity })) }), ...extra }),
+      });
       setVoiding(null); setReason(""); load(); onChange();
     } catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
@@ -1383,7 +1395,7 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
                     <button onClick={() => printTicket(x.id)} title="Imprimir ticket" aria-label="Imprimir ticket" className="sl-btn sl-print">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>
                     </button>
-                    {canVoid && x.status === "completed" && <button onClick={() => { setVoiding(x); setReason(""); setErr(""); }} title="Anular" className="sl-btn red">Anular</button>}
+                    {canVoid && x.status === "completed" && <button onClick={() => openVoid(x)} title="Anular" className="sl-btn red">Anular</button>}
                     <span className="sl-chev">{isOpen ? "▴" : "▾"}</span>
                   </span>
                 </div>
@@ -1411,7 +1423,7 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
                         <button onClick={() => openEdit(x)}>✎ Editar venta</button>
                       )}
                       {x.status === "completed" && (
-                        <button className="red" onClick={() => { setVoiding(x); setReason(""); setErr(""); }}>✕ Anular venta</button>
+                        <button className="red" onClick={() => openVoid(x)}>✕ Anular venta</button>
                       )}
                     </div>
                     {todas && x.status === "completed" && x.session_status && x.session_status !== "open" && (
@@ -1495,53 +1507,97 @@ export function SalesList({ refreshKey, onChange, canVoid, todas = false }: { re
 
       {shareId && <ShareTicket saleId={shareId} onSent={(id) => setSentIds((x) => new Set(x).add(id))}
                                onClose={() => { setShareId(null); load(); }} />}
-      {voiding && (
-        <Modal onClose={() => setVoiding(null)}>
-          <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular venta #{voiding.id}</h3>
-          <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>
-            Se devuelve el stock de {voiding.items.reduce((s, i) => s + i.quantity, 0)} unidades y {fmt(voiding.total)} deja de contar en la caja.
-          </p>
-          <label style={label}>MOTIVO</label>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus placeholder="Ej: el cliente lo devolvió / error de carga" style={inp} />
-          {err && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>{err}</p>}
-          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-            <button onClick={() => setVoiding(null)} style={{ ...btn("gray"), flex: 1 }}>Cancelar</button>
-            <button onClick={doVoid} disabled={busy || !reason.trim()} style={{ ...btn("red"), flex: 1, opacity: busy || !reason.trim() ? .5 : 1 }}>
-              {busy ? "Anulando…" : "Anular venta"}
-            </button>
-          </div>
-        </Modal>
-      )}
+      {voiding && (() => {
+        const eligible = voiding.items.length > 0 && voiding.items.every((i) => i.id);
+        const rows = voiding.items.map((i) => {
+          const q = eligible ? Number(voidQty[i.id as number] ?? "") : i.quantity;
+          return { i, q, ok: Number.isInteger(q) && q >= 0 && q <= 100000, extra: Math.max(0, q - i.quantity) };
+        });
+        const anyBad = rows.some((r) => !r.ok);
+        const units = rows.reduce((t, r) => t + (r.ok ? r.q : 0), 0);
+        const extras = rows.reduce((t, r) => t + (r.ok ? r.extra : 0), 0);   // unidades de más: solo suman al stock
+        const allFull = !eligible || rows.every((r) => r.q >= r.i.quantity);
+        const refund = Math.round(rows.reduce((t, r) => t + (r.ok ? itemRefund(voiding, r.i.unit_price, Math.min(r.q, r.i.quantity)) : 0), 0) * 100) / 100;
+        const canGo = !busy && !!reason.trim() && !anyBad && units > 0;
+        return (
+          <Modal onClose={() => setVoiding(null)}>
+            <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular venta #{voiding.id}</h3>
+            {eligible ? (
+              <>
+                <p style={{ fontSize: 13, color: "#666", marginBottom: 10 }}>
+                  Elegí cuántas unidades de cada producto se devuelven. Si no tocás nada, se anula toda la venta.
+                  Podés poner más unidades de las vendidas (por ejemplo de un stock viejo): las de más solo suman al stock.
+                </p>
+                <div style={{ marginBottom: 12, maxHeight: "38vh", overflowY: "auto" }}>
+                  {rows.map(({ i, q, ok, extra }) => (
+                    <div key={i.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #f1f1f1" }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.name}</div>
+                        <div style={{ fontSize: 11, color: "#888" }}>En la venta: {i.quantity} × {fmt(i.unit_price)}</div>
+                        {ok && extra > 0 && <div style={{ fontSize: 11, color: "#b45309", fontWeight: 600 }}>+{extra} de más: solo suman al stock</div>}
+                      </div>
+                      <input value={voidQty[i.id as number] ?? ""} inputMode="numeric" aria-label={`Unidades a devolver de ${i.name}`}
+                        onChange={(e) => setVoidQty((m) => ({ ...m, [i.id as number]: e.target.value.replace(/\D/g, "") }))}
+                        onFocus={(e) => e.target.select()}
+                        style={{ ...inp, width: 58, textAlign: "center", padding: "8px 4px", borderColor: ok ? undefined : "#ef4444" }} />
+                      <span style={{ fontSize: 11, color: "#888", whiteSpace: "nowrap" }}>de {i.quantity}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>
+                Se devuelve el stock de {voiding.items.reduce((t, i) => t + i.quantity, 0)} unidades y {fmt(voiding.total)} deja de contar en la caja.
+              </p>
+            )}
+            <label style={label}>MOTIVO</label>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus placeholder="Ej: el cliente lo devolvió / error de carga" style={inp} />
+            {eligible && units > 0 && !anyBad && (
+              <p style={{ fontSize: 13, marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "#fef2f2", color: "#991b1b" }}>
+                {allFull
+                  ? <>Se anula <b>la venta entera</b>: vuelven {units} {units === 1 ? "unidad" : "unidades"} al stock y {fmt(voiding.total)} deja de contar en la caja.{extras > 0 && <> De esas, <b>{extras}</b> son de más y no devuelven plata.</>}</>
+                  : <>Vuelven <b>{units}</b> {units === 1 ? "unidad" : "unidades"} al stock y se devuelven <b>{fmt(refund)}</b>. La venta queda en <b>{fmt(Math.max(0, voiding.total - refund))}</b>.{extras > 0 && <> De esas, <b>{extras}</b> son de más y no devuelven plata.</>}</>}
+              </p>
+            )}
+            {anyBad && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>Revisá las cantidades: tienen que ser números enteros.</p>}
+            {err && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>{err}</p>}
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button onClick={() => setVoiding(null)} style={{ ...btn("gray"), flex: 1 }}>Cancelar</button>
+              <button onClick={doVoid} disabled={!canGo} style={{ ...btn("red"), flex: 1, opacity: canGo ? 1 : .5 }}>
+                {busy ? "Anulando…" : allFull ? "Anular venta" : `Devolver ${units} ${units === 1 ? "unidad" : "unidades"}`}
+              </button>
+            </div>
+          </Modal>
+        );
+      })()}
       {itemVoid && (() => {
         const { sale, item } = itemVoid;
         const q = Number(itemQty);
-        const qOk = Number.isInteger(q) && q >= 1 && q <= item.quantity;
-        const all = sale.items.length === 1 && q === item.quantity;
+        const qOk = Number.isInteger(q) && q >= 1 && q <= 100000;
+        const qSale = Math.min(q, item.quantity), extraQ = Math.max(0, q - item.quantity);   // las de más solo suman al stock
+        const all = sale.items.length === 1 && q >= item.quantity;
         return (
           <Modal onClose={() => setItemVoid(null)}>
             <h3 style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>Anular producto de la venta #{sale.id}</h3>
             <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>{item.name}</p>
             <p style={{ fontSize: 13, color: "#666", marginBottom: 14 }}>En la venta: {item.quantity} × {fmt(item.unit_price)}</p>
-            {item.quantity > 1 && (
-              <>
-                <label style={label}>¿CUÁNTAS UNIDADES SE ANULAN?</label>
-                <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-                  <input value={itemQty} onChange={(e) => setItemQty(e.target.value.replace(/\D/g, ""))} inputMode="numeric" autoFocus
-                    placeholder={`1 a ${item.quantity}`} style={{ ...inp, flex: 1 }} />
-                  <button onClick={() => setItemQty(String(item.quantity))} style={{ ...btn("gray"), whiteSpace: "nowrap" }}>Todas ({item.quantity})</button>
-                </div>
-              </>
-            )}
+            <label style={label}>¿CUÁNTAS UNIDADES SE DEVUELVEN?</label>
+            <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
+              <input value={itemQty} onChange={(e) => setItemQty(e.target.value.replace(/\D/g, ""))} inputMode="numeric" autoFocus
+                onFocus={(e) => e.target.select()} placeholder="Cantidad" style={{ ...inp, flex: 1 }} />
+              {item.quantity > 1 && <button onClick={() => setItemQty(String(item.quantity))} style={{ ...btn("gray"), whiteSpace: "nowrap" }}>Todas ({item.quantity})</button>}
+            </div>
+            <p style={{ fontSize: 11, color: "#888", marginBottom: 12 }}>Podés poner más que las vendidas (stock viejo): las de más solo suman al stock.</p>
             <label style={label}>MOTIVO</label>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus={item.quantity === 1}
-              onKeyDown={(e) => { if (e.key === "Enter" && qOk && reason.trim() && !busy) doItemVoid(); }}
+            <input value={reason} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && qOk && reason.trim() && !busy) doItemVoid(); }}
               placeholder="Ej: lo devolvió / se cargó de más" style={inp} />
             {qOk && (
               <p style={{ fontSize: 13, marginTop: 12, padding: "10px 12px", borderRadius: 10, background: "#fef2f2", color: "#991b1b" }}>
                 {all
                   ? <>Es el único producto de la venta: <b>se anula la venta entera</b> ({fmt(sale.total)}).</>
-                  : <>Vuelven <b>{q}</b> {q === 1 ? "unidad" : "unidades"} al stock y se devuelven <b>{fmt(itemRefund(sale, item.unit_price, q))}</b>.
-                      La venta queda en <b>{fmt(Math.max(0, sale.total - itemRefund(sale, item.unit_price, q)))}</b>.</>}
+                  : <>Vuelven <b>{q}</b> {q === 1 ? "unidad" : "unidades"} al stock y se devuelven <b>{fmt(itemRefund(sale, item.unit_price, qSale))}</b>.
+                      La venta queda en <b>{fmt(Math.max(0, sale.total - itemRefund(sale, item.unit_price, qSale)))}</b>.</>}
+                {extraQ > 0 && <> {all ? "Vuelven" : "De esas,"} <b>{extraQ}</b> {all ? "unidades de más al stock" : "son de más"} y no devuelven plata.</>}
               </p>
             )}
             {err && <p style={{ color: "#ef4444", fontSize: 12, marginTop: 8 }}>{err}</p>}

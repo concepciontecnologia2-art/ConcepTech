@@ -1,9 +1,11 @@
 // POST → anular una venta de la caja abierta { reason }
+//        { reason, items: [{ id, quantity }] } → devolver solo esas unidades (devolución parcial, todo en un paso)
 //        { reason, desde_contabilidad: true } → el dueño puede anular una venta de una caja ya cerrada
 // Devuelve el stock y la venta deja de contar en el arqueo.
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser, errorResponse, withTransaction, PosError } from "@/lib/pos";
 import { getOwner } from "@/lib/auth";
+import { anularRenglon } from "@/lib/anulaciones";
 export const dynamic = "force-dynamic";
 
 type P = { params: Promise<{ id: string }> };
@@ -32,6 +34,24 @@ export async function POST(req: NextRequest, { params }: P) {
       const corrige = b.desde_contabilidad === true && !!getOwner(req);
       if (s.session_status !== "open" && !corrige)
         throw new PosError("Solo se pueden anular ventas de la caja abierta (las de días anteriores, desde Contabilidad)", 409);
+
+      // Devolución parcial: se eligieron unidades de cada producto
+      if (Array.isArray(b.items) && b.items.length) {
+        const want = new Map<number, number>();
+        for (const x of b.items) {
+          const lid = Number(x?.id), q = Number(x?.quantity);
+          if (!Number.isInteger(lid) || !Number.isInteger(q) || q < 0) throw new PosError("Cantidad inválida");
+          if (q > 0) want.set(lid, (want.get(lid) || 0) + q);
+        }
+        if (!want.size) throw new PosError("Elegí al menos una unidad para devolver");
+        const { rows: all } = await c.query(`SELECT id, quantity FROM sale_items WHERE sale_id = $1`, [saleId]);
+        const todo = all.length === want.size && all.every((r: any) => want.get(r.id) === r.quantity);
+        if (!todo) {
+          for (const [lid, q] of [...want.entries()].sort((a, z) => a[0] - z[0])) await anularRenglon(c, saleId, lid, q, reason);
+          return;
+        }
+        // eligió todo: sigue como anulación de la venta entera
+      }
 
       const { rows: items } = await c.query(
         `SELECT product_id, quantity FROM sale_items
