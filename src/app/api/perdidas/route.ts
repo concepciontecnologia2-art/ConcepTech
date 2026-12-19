@@ -61,19 +61,22 @@ export async function POST(req: NextRequest) {
         `SELECT id, name, stock_quantity, cost_price::float AS cost_price FROM products WHERE id = $1 FOR UPDATE`, [productId]
       );
       if (!p) throw new PosError("El artículo no existe", 404);
-      if (qty > p.stock_quantity) throw new PosError(`Solo hay ${p.stock_quantity} en stock de «${p.name}»`, 409);
+      // Se puede cargar más de lo que hay en stock (stock viejo / sin cargar): el stock baja hasta 0, nunca queda negativo.
+      const antes = Math.max(0, Number(p.stock_quantity) || 0);
+      const desc = Math.min(qty, antes);
+      const extra = qty - desc;
       const { rows: [l] } = await c.query(
         `INSERT INTO stock_losses (product_id, product_name, quantity, unit_cost, reason, notes, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         [p.id, p.name, qty, p.cost_price || null, reason, notes, who]
       );
-      await c.query(`UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2`, [qty, p.id]);
+      if (desc > 0) await c.query(`UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2`, [desc, p.id]);
       await c.query(
         `INSERT INTO stock_movements (product_id, quantity_change, stock_before, stock_after, type, reference_id, notes)
          VALUES ($1, $2, $3, $4, 'adjustment', $5, $6)`,
-        [p.id, -qty, p.stock_quantity, p.stock_quantity - qty, l.id, `Pérdida #${l.id} (${reason.replace("_", " ")})${notes ? `: ${notes}` : ""}`.slice(0, 300)]
+        [p.id, -desc, p.stock_quantity, p.stock_quantity - desc, l.id, `Pérdida #${l.id} (${reason.replace("_", " ")})${extra > 0 ? ` [${extra} de más, sin stock]` : ""}${notes ? `: ${notes}` : ""}`.slice(0, 300)]
       );
-      return { id: l.id, product: p.name, stock: p.stock_quantity - qty };
+      return { id: l.id, product: p.name, stock: p.stock_quantity - desc };
     });
     return NextResponse.json({ ok: true, ...loss });
   } catch (e) {

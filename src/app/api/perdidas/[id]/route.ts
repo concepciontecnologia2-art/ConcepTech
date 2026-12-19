@@ -19,15 +19,23 @@ export async function DELETE(req: NextRequest, { params }: P) {
       if (l.voided_at) throw new PosError("Esa pérdida ya se deshizo", 409);
       await c.query(`UPDATE stock_losses SET voided_at = NOW(), voided_by = $1 WHERE id = $2`, [who, id]);
       if (l.product_id) {
+        // Devuelve solo lo que realmente se descontó (si se cargó más que el stock, el resto no existía)
+        const { rows: [m] } = await c.query(
+          `SELECT quantity_change FROM stock_movements WHERE type = 'adjustment' AND reference_id = $1 AND notes LIKE $2 ORDER BY id LIMIT 1`,
+          [id, `Pérdida #${id} (%`]
+        );
+        const back = m ? Math.max(0, -Number(m.quantity_change)) : Number(l.quantity);
+        if (back > 0) {
         const { rows: [u] } = await c.query(
-          `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 RETURNING stock_quantity`, [l.quantity, l.product_id]
+          `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 RETURNING stock_quantity`, [back, l.product_id]
         );
         if (u) {
           await c.query(
             `INSERT INTO stock_movements (product_id, quantity_change, stock_before, stock_after, type, reference_id, notes)
              VALUES ($1, $2, $3, $4, 'adjustment', $5, $6)`,
-            [l.product_id, l.quantity, u.stock_quantity - l.quantity, u.stock_quantity, id, `Se deshizo la pérdida #${id}`]
+            [l.product_id, back, u.stock_quantity - back, u.stock_quantity, id, `Se deshizo la pérdida #${id}`]
           );
+        }
         }
       }
     });

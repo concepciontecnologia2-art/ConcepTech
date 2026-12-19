@@ -70,7 +70,7 @@ export default function Perdidas({ onChange }: { onChange?: () => void }) {
   useEffect(() => { load(); }, [load]);
 
   const n = Number(qty);
-  const qtyOk = Number.isInteger(n) && n >= 1 && (!prod || n <= prod.stock_quantity);
+  const qtyOk = Number.isInteger(n) && n >= 1 && n <= 100000;
   const canSave = !!prod && qtyOk && !!reason && !busy;
 
   const save = async () => {
@@ -114,7 +114,7 @@ export default function Perdidas({ onChange }: { onChange?: () => void }) {
             {res.length > 0 && (
               <div className="pd-res">
                 {res.map((p) => (
-                  <button key={p.id} onClick={() => { setProd(p); setRes([]); setQty("1"); }} disabled={p.stock_quantity <= 0}>
+                  <button key={p.id} onClick={() => { setProd(p); setRes([]); setQty("1"); }}>
                     <span>{p.name}</span><small>{p.stock_quantity > 0 ? `Stock ${p.stock_quantity}` : "Sin stock"}</small>
                   </button>
                 ))}
@@ -137,7 +137,7 @@ export default function Perdidas({ onChange }: { onChange?: () => void }) {
             </div>
           </div>
         </div>
-        {prod && n > prod.stock_quantity && <p className="pd-err">Solo hay {prod.stock_quantity} en stock.</p>}
+        {prod && n > Math.max(0, prod.stock_quantity) && <p className="pd-sub">Es más de lo que hay en stock: el stock baja a 0 y la pérdida se registra completa.</p>}
 
         <label className="pd-l">NOTA (opcional)</label>
         <input className="pd-in" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300}
