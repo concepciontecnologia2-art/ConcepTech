@@ -1913,7 +1913,7 @@ export const POS_CSS = `
   .cart-th{position:sticky;top:0;z-index:1;background:#fafbfc;font-size:11px;font-weight:700;color:#98a2b3;text-transform:uppercase;letter-spacing:.03em;padding-top:7px;padding-bottom:7px}
   .cart-row .r{text-align:right}
   .cart-row .c{text-align:center}
-  .cart-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#1a1a1a}
+  .cart-name{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;font-weight:600;color:#1a1a1a}
   .cart-name b{color:#98a2b3;font-weight:600;margin-right:2px}
   .cart-name small{margin-left:8px;font-size:11px;font-weight:500;color:#aaa}
   .cart-qty{display:flex;align-items:center;justify-content:center;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;height:30px}
