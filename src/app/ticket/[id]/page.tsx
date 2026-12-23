@@ -170,7 +170,7 @@ export default function TicketPage() {
   }, [data, autoPrint, altoMm, esA4]);
 
   if (err) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#b91c1c" }}>{err}</div>;
-  if (!data) return <div style={{ padding: 20, fontFamily: "system-ui", color: "#666" }}>Cargando…</div>;
+  if (!data) return <div aria-busy="true" style={{ padding: 20 }}><div style={{ height: 14, width: 160, background: "#eceff3", borderRadius: 6 }} /></div>;
 
   if (esA4) return <HojaA4 data={data} autoPrint={autoPrint} publicView={publicView} prueba={id === "prueba"} />;
 

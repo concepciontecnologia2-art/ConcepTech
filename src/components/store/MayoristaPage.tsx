@@ -1,4 +1,5 @@
 "use client";
+import { RowsSkeleton } from "@/components/store/Skeletons";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
@@ -810,7 +811,7 @@ ${lines}
               <div>
                 <button className="back-btn" onClick={()=>setAccountTab("main")}>← Volver</button>
                 {histLoading
-                  ? <p style={{textAlign:"center",color:"#6B7280",padding:"20px 0"}}>Cargando pedidos...</p>
+                  ? <RowsSkeleton/>
                   : historial.length===0
                     ? <div style={{textAlign:"center",padding:"32px 0"}}>
                         <p style={{fontSize:32,marginBottom:12}}>📋</p>

@@ -2,6 +2,7 @@
 // POST   → agregar foto { image_url } (solo admin, solo URLs https)
 // DELETE → quitar foto { image_id } (solo admin)
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { query, queryOne } from "@/lib/db";
 import { isAuthenticated, isAdminRequest } from "@/lib/auth";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest, { params }: P) {
   if (!validId(id) || !validImageUrl(image_url))
     return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
   const img = await queryOne(`INSERT INTO product_images (product_id, image_url) VALUES ($1,$2) RETURNING *`, [Number(id), image_url]);
+  revalidateTag("products");
   return NextResponse.json(img, { status: 201 });
 }
 
@@ -37,5 +39,6 @@ export async function DELETE(req: NextRequest, { params }: P) {
   const { image_id } = await req.json().catch(() => ({}));
   if (!validId(id) || !validId(image_id)) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
   await queryOne(`DELETE FROM product_images WHERE id=$1 AND product_id=$2`, [Number(image_id), Number(id)]);
+  revalidateTag("products");
   return NextResponse.json({ ok: true });
 }

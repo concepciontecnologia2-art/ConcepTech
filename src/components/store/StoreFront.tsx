@@ -1,4 +1,5 @@
 "use client";
+import { RowsSkeleton } from "@/components/store/Skeletons";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 
 // ─── COMPONENTE LOADING SCREEN ───
@@ -902,7 +903,7 @@ export default function StoreFront({ initialProducts, categories }: { initialPro
               <div>
                 <button onClick={()=>setAccountTab("main")} style={{background:"none",border:"none",color:"#00B4D8",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit",marginBottom:12,padding:0}}>← Volver</button>
                 {histLoading
-                  ? <p style={{textAlign:"center",color:"#6B7280",padding:"20px 0"}}>Cargando pedidos...</p>
+                  ? <RowsSkeleton/>
                   : historial.length===0
                     ? <div style={{textAlign:"center",padding:"32px 0"}}>
                         <p style={{fontSize:32,marginBottom:12}}>📋</p>

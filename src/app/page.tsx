@@ -1,45 +1,14 @@
-"use client";
-import { useState, useEffect } from "react";
-import StoreFront from "@/components/store/StoreFront";
+import HomeClient from "@/components/store/HomeClient";
+import { homeData } from "@/lib/publicData";
 
-export default function HomePage() {
-  const [products, setProducts]     = useState<any[]>([]);
-  const [categories, setCategories] = useState<any[]>([]);
-  const [loading, setLoading]       = useState(true);
+// Página armada en el servidor y guardada 5 minutos: se abre al instante y casi no toca la base de datos.
+export const revalidate = 300;
 
- const loadData = async () => {
+export default async function HomePage() {
   try {
-    const [productsRes, categoriesRes] = await Promise.all([
-      fetch("/api/products", {
-        credentials: "include",
-        next: { revalidate: 300 } // caché de 5 minutos
-      }),
-      fetch("/api/categories", { 
-        cache: "no-store" 
-      }),
-    ]);
-
-    const p = await productsRes.json();
-    const c = await categoriesRes.json();
-
-    setProducts(Array.isArray(p) ? p : []);
-    setCategories(Array.isArray(c) ? c : []);
-  } catch (error) {
-    console.error("Error al cargar los datos:", error);
-  } finally {
-    setLoading(false);
+    const { products, categories } = await homeData();
+    return <HomeClient products={products} categories={categories} />;
+  } catch {
+    return <HomeClient products={[]} categories={[]} reload />;
   }
-};
-
-  useEffect(() => {
-    loadData(); // carga una sola vez al entrar
-  }, []);
-
-  if (loading) return (
-    <div style={{minHeight:"100vh",background:"#080c10",display:"flex",alignItems:"center",justifyContent:"center",color:"#445",fontFamily:"sans-serif",fontSize:14}}>
-      Cargando...
-    </div>
-  );
-
-  return <StoreFront initialProducts={products} categories={categories}/>;
 }
