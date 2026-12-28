@@ -256,6 +256,35 @@ export default function MayoristaPage({ initialProducts, categories }: { initial
     [30, 150, 400, 800].forEach((ms) => setTimeout(go, ms));
   }, [registered]);
 
+  // IR AL PRODUCTO desde "Ver precio mayorista" (/mayorista#producto-ID): sin bienvenida,
+  // y una vez registrado/visible el catálogo se baja hasta la tarjeta y se la resalta un momento.
+  const hashDoneRef = useRef(false);
+  useEffect(() => {
+    if (/^#producto-\d+$/.test(window.location.hash)) setShowWelcome(false);
+  }, []);
+  useEffect(() => {
+    if (!registered || hashDoneRef.current) return;
+    const hash = window.location.hash;
+    if (!/^#producto-\d+$/.test(hash) || restoreRef.current) return;
+    hashDoneRef.current = true;
+    let flashed = false;
+    const go = () => {
+      // el producto puede estar también en "ofertas"/"destacados": se prefiere la tarjeta del catálogo (la última)
+      const els = document.querySelectorAll<HTMLElement>(`[id="${hash.slice(1)}"]`);
+      const el = els[els.length - 1];
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
+      if (!flashed) {
+        flashed = true;
+        el.style.transition = "box-shadow .4s";
+        el.style.boxShadow = "0 0 0 3px #00B4D8, 0 8px 24px rgba(0,180,216,.35)";
+        setTimeout(() => { el.style.boxShadow = ""; }, 2200);
+      }
+    };
+    // Varias pasadas: las fotos y secciones terminan de acomodarse después del primer render
+    [60, 250, 600, 1200].forEach((ms) => setTimeout(go, ms));
+  }, [registered]);
+
   const openProduct = (id: number, el?: HTMLElement | null) => {
     try {
       sessionStorage.setItem(BACK_KEY, JSON.stringify({

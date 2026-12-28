@@ -1896,6 +1896,7 @@ export const POS_CSS = `
   .sl-detail{padding:4px 12px 12px 170px;display:grid;gap:4px}
   .sl-line{display:grid;grid-template-columns:minmax(0,1fr) 140px 104px 78px;gap:10px;font-size:13px;align-items:center}
   .sl-line b{text-align:right;white-space:nowrap}
+  .sl-line > span:first-child{overflow-wrap:anywhere;line-height:1.3}
   @media(max-width:900px){
     .sl-th{display:none}
     .sl-row{grid-template-columns:auto auto minmax(0,1fr) auto;row-gap:4px}
@@ -1903,7 +1904,13 @@ export const POS_CSS = `
     .sl-row > :nth-child(5){display:none}
     .sl-acts{grid-column:1 / -1;order:6;justify-content:flex-start}
     .sl-detail{padding-left:12px}
-    .sl-line{grid-template-columns:minmax(0,1fr) auto auto auto}
+    /* Celular: el nombre ocupa todo el ancho (completo, sin cortarse) y abajo van cantidad × precio, subtotal y Anular */
+    .sl-line{grid-template-columns:minmax(0,1fr) auto 84px;row-gap:4px;padding:6px 0;border-bottom:1px solid #f1f3f5}
+    .sl-line:last-child{border-bottom:0}
+    .sl-line > span:first-child{grid-column:1 / -1;font-weight:600;color:#1a1a1a}
+    .sl-line .sl-muted{grid-column:1}
+    .sl-line b{grid-column:2}
+    .sl-line .sl-xitem{grid-column:3;justify-self:stretch;text-align:center;padding:6px 4px;font-size:12px}
   }
   /* Tabla de la venta actual: compacta, para ver muchos productos */
   .cart-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #eef0f3}
