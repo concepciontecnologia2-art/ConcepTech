@@ -668,6 +668,35 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
     }).catch((e) => { setPedidoErr(e.message); onPedidoDone?.(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoId, cfgLoaded]);
+  // BORRADOR DE LA VENTA: lo cargado se guarda en este navegador, así al ir a otra sección (o recargar,
+  // o cerrarse la pestaña) no se pierde. Se borra al cobrar o al vaciar la venta. Dura 12 horas.
+  const DRAFT_KEY = "pos_sale_draft_v1";
+  const [draftReady, setDraftReady] = useState(false);
+  const [recovered, setRecovered] = useState(0);   // cantidad de productos recuperados (para avisar)
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      if (d && Array.isArray(d.cart) && d.cart.length && Date.now() - (d.at || 0) < 12 * 3600 * 1000) {
+        setCart(d.cart);
+        if (d.priceList === "retail" || d.priceList === "wholesale") setPriceList(d.priceList);
+        if (d.customer) setCustomer(d.customer);
+        if (d.discMode === "$" || d.discMode === "%") setDiscMode(d.discMode);
+        setDiscInput(d.discInput || ""); setPayMode(d.payMode || config.pos_payment);
+        setReceived(d.received || ""); setTransferPart(d.transferPart || "");
+        setRecovered(d.cart.length);
+      } else localStorage.removeItem(DRAFT_KEY);
+    } catch {}
+    setDraftReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!draftReady) return;
+    try {
+      if (!cart.length || pedido) localStorage.removeItem(DRAFT_KEY);   // la venta de un pedido web se arma de nuevo desde el pedido
+      else localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), cart, priceList, customer, discMode, discInput, payMode, received, transferPart }));
+    } catch {}
+    if (!cart.length) setRecovered(0);
+  }, [draftReady, cart, pedido, priceList, customer, discMode, discInput, payMode, received, transferPart]);
   const quitarPedido = () => { setPedido(null); setCart([]); setCustomer(null); onPedidoDone?.(); pedidoCargado.current = null; };
   // Después de agregar, la búsqueda queda escrita (y seleccionada) y la lista se oculta
   // para no tapar el carrito; Enter, ↓ o un clic la vuelven a mostrar.
@@ -947,6 +976,12 @@ export function SaleScreen({ onSold, pedidoId = null, onPedidoDone }: {
           </div>
         </div>
 
+        {recovered > 0 && cart.length > 0 && !pedido && (
+          <div className="ped-banner" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+            <span>↺ Se recuperó la venta que tenías cargada ({recovered} {recovered === 1 ? "producto" : "productos"}).</span>
+            <button type="button" onClick={() => setRecovered(0)} style={{ border: 0, background: "transparent", cursor: "pointer", fontWeight: 700, fontSize: 16, lineHeight: 1 }} aria-label="Cerrar aviso">×</button>
+          </div>
+        )}
         {pedidoErr && <div className="ped-banner err">No se pudo armar la venta del pedido: {pedidoErr}</div>}
         {pedido && (
           <div className="ped-banner">
