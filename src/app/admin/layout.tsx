@@ -243,8 +243,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   // Se recuerda hasta qué pedido se avisó, así también avisa los que llegaron con el panel cerrado.
   useEffect(() => {
     if (!user) return;
-    const t = setInterval(() => loadBadges(true), 45_000);
-    return () => clearInterval(t);
+    // Ahorro de base de datos: solo consulta con la pantalla a la vista (una pestaña olvidada en segundo plano
+    // mantenía la base despierta todo el día) y cada 10 min (Neon duerme la base a los 5 min, con un intervalo menor nunca se dormiría); al volver a la pestaña consulta enseguida.
+    // De madrugada (00 a 08 h) no consulta: así la base puede dormirse si alguien dejó el panel abierto.
+    const hora = () => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "America/Argentina/Tucuman" }).format(new Date())) % 24;
+    const tick = () => { if (!document.hidden && hora() >= 8) loadBadges(true); };
+    const t = setInterval(tick, 600_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
   }, [user, loadBadges]);
 
   const [newOrder, setNewOrder] = useState<{ order: LastOrder; count: number } | null>(null);
